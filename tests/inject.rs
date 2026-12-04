@@ -3797,11 +3797,15 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
     // ⭐ FR-105, stage E124 — five more, of the third key: the `INPUT` packet of `replace_text_in`,
     // the copy of the strokes `take_symbol_tail` reads, the combination a `SymbolTail` keeps (its
     // `Drop`), the undo taken out of the recorder and the sign typed by `on_replace_key`.
+    //
+    // ⭐ FR-106, stage E127 — five more, of the fourth key: the copy of the strokes `take_case_word`
+    // reads, the circle taken out of the recorder and the word «как было» of `on_case_key`, and the
+    // two texts of a `CaseStep` (its `Drop`) — the text on the screen and the text typed.
     let zeroed = code_lines_with(&source, "buffer::zero_slice(");
 
     assert_eq!(
         zeroed.len(),
-        10,
+        15,
         "every working buffer is zeroed through the helper: {zeroed:?}"
     );
 
@@ -3811,6 +3815,8 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
         "pub fn replace_text_in",
         "fn take_symbol_tail",
         "pub fn on_replace_key",
+        "fn take_case_word",
+        "pub fn on_case_key",
     ] {
         let remainder = source
             .split(signature)

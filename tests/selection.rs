@@ -2223,7 +2223,12 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         // ⭐ FR-105, stage E124: the third key's branch through the same gate, and the tone the UI
         // thread gives a press of it the selection path ended (`app::selection_press`).
         ("selection::wants_symbols_selection_path", 1),
-        ("selection::Outcome", 2),
+        // ⭐ FR-106, stage E127: the fourth key's branch through the same gate, the tone of its press
+        // (`app::selection_press` names `Outcome` once more), and the far end of the closing of its
+        // circle over a selection (решение 208.273).
+        ("selection::wants_case_selection_path", 1),
+        ("selection::Outcome", 3),
+        ("selection::handle_case_forget", 1),
         // T-07-2: the far end of the handoff.
         ("selection::handle_selection_message", 1),
         // T-13-13: the two ceilings, read where the publication clamps.
@@ -2243,12 +2248,12 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         );
     }
 
-    // And nothing else of module `selection` reaches `app.rs`: thirteen lines (ten before stage
-    // E124), all named above.
+    // And nothing else of module `selection` reaches `app.rs`: sixteen lines (ten before stage
+    // E124, thirteen before stage E127), all named above.
     let everything = code_lines_with(&source, "selection::");
     assert_eq!(
         everything.len(),
-        13,
+        16,
         "nothing else of module selection reaches app.rs: {everything:?}"
     );
 }
@@ -2280,6 +2285,9 @@ enum Step {
     Paste,
     /// Step 7 of FR-61 — the layout switch.
     Switch,
+    /// ⭐ **Not a step of FR-61** — FR-106, решение 208.273: the text the fourth key pasted is
+    /// selected back.
+    SelectBack,
     // ⛔ No `RestoreModifiers`: step 6 of FR-40 is not performed since task T-40-3 (finding С12,
     // decision 127.2), and the trait `selection::Path` has no member for it any more.
     /// **Step 8 of FR-61** — the user's clipboard goes back.
@@ -2334,6 +2342,8 @@ struct Bench {
     written: Option<String>,
     /// What step 7 was asked to switch to.
     switched: Option<LayoutId>,
+    /// ⭐ How many caret stops were selected back (FR-106, решение 208.273).
+    selected_back: Option<usize>,
 }
 
 impl Bench {
@@ -2354,6 +2364,7 @@ impl Bench {
             reads: Some(text.to_owned()),
             written: None,
             switched: None,
+            selected_back: None,
         }
     }
 
@@ -2495,6 +2506,18 @@ impl SelectionPath for Bench {
             calls: 1,
             requested: CHORD_EVENTS,
             accepted: if refused { 0 } else { CHORD_EVENTS },
+        }
+    }
+
+    fn select_back(&mut self, stops: usize) -> Dispatched {
+        let refused = self.note(Step::SelectBack);
+        self.selected_back = Some(stops);
+        let events = 2 + stops * 2;
+
+        Dispatched {
+            calls: 1,
+            requested: events,
+            accepted: if refused { 0 } else { events },
         }
     }
 
@@ -3712,11 +3735,13 @@ fn the_two_chords_carry_the_signature_of_fr03_and_go_out_through_inject() {
     let product = cut_at(&source, "mod tests {", "the product half of the module");
 
     // Three since task T-40-3: the restore of FR-40 step 6 was a fourth, and step 6 is not
-    // performed any more (finding С12).
+    // performed any more (finding С12). ⭐ Four since stage E127 (решение 208.273): the selection
+    // back of the text the fourth key pasted — `Shift` and `Left`, sent the same way, with the
+    // signature of FR-03 (`inject::build_selection`).
     assert_eq!(
         code_lines_with(product, "crate::inject::dispatch(").len(),
-        3,
-        "three dispatches: the modifier release and the two chords"
+        4,
+        "four dispatches: the modifier release, the two chords and the selection back"
     );
 }
 
@@ -5247,7 +5272,7 @@ struct NotTheText {
 ///
 /// **This table is the canon, and it is changed by name.** A new copy is a new row with the code
 /// that zeroes it; a copy that stops being made is a row taken out.
-const TEXT_COPIES: [TextCopy; 10] = [
+const TEXT_COPIES: [TextCopy; 14] = [
     TextCopy {
         name: "the block step 1 keeps of each format on the user's clipboard",
         function: "pub fn snapshot(owner: HWND)",
@@ -5309,15 +5334,49 @@ const TEXT_COPIES: [TextCopy; 10] = [
         made_by: "symbols::replace_all(&text)",
         released: Release::ZeroedHere("buffer::zero_string(&mut replaced)"),
     },
+    // ⭐ FR-106, stage E127 (решение 208.273): the fourth key over a selection — the selection as it
+    // was, kept by the circle till it closes; the next state, written by step 6; its units, counted
+    // for the caret stops; and the text a kept circle shows, compared with the selection.
+    TextCopy {
+        name: "the selection as it was, kept by the circle of the fourth key",
+        function: "fn case_in_selection<P: Path>(",
+        made_by: ".to_owned()",
+        released: Release::DroppedBy("CaseSelection"),
+    },
+    TextCopy {
+        name: "the text the fourth key writes, the selection one step round the circle",
+        function: "fn case_in_selection<P: Path>(",
+        made_by: "case::step(&circle.as_was, circle.state)",
+        released: Release::ZeroedHere("buffer::zero_string(&mut changed)"),
+    },
+    TextCopy {
+        name: "the units of that text, counted for the caret stops it is selected back by",
+        function: "fn case_in_selection<P: Path>(",
+        made_by: ".collect()",
+        released: Release::ZeroedHere("buffer::zero_slice(&mut units)"),
+    },
+    TextCopy {
+        name: "the text a kept circle shows, compared with the selection",
+        function: "fn shows(&self, text: &str)",
+        made_by: "case::render(&self.as_was, self.state)",
+        released: Release::ZeroedHere("buffer::zero_string(&mut shown)"),
+    },
 ];
 
 /// Every other buffer the product half of the module makes, with the reason it holds no text.
-const NOT_THE_TEXT: [NotTheText; 14] = [
-    // ⭐ FR-105, stage E124: the plan of the third key asks no layout.
+const NOT_THE_TEXT: [NotTheText; 15] = [
+    // ⭐ FR-105, stage E124: the plan of the third key asks no layout — and, stage E127, the plan of the
+    // fourth: one body, `Plan::for_extra`.
     NotTheText {
-        function: "pub fn for_symbols(",
+        function: "pub fn for_extra(",
         made_by: "Vec::new()",
-        why: "the maps of the plan of the third key — empty: the rules of FR-105 ask no layout",
+        why: "the maps of the plan of an extra key — empty: the rules of FR-105 and FR-106 ask no layout",
+    },
+    // ⭐ FR-106, решение 208.273: the selection back is keys and no text.
+    NotTheText {
+        function: "fn select_back(&mut self, stops: usize) -> Dispatched {",
+        made_by: "vec![INPUT::default(); crate::inject::selection_events(stops, 0)]",
+        why: "the packet of `Shift` and `Left` that selects the pasted text back — keys, no character",
     },
     NotTheText {
         function: "fn formats(&self)",
@@ -5407,11 +5466,14 @@ const BUFFER_MAKERS: [&str; 13] = [
 /// The module's own functions that hand back a bare buffer they made — needles of the same sweep,
 /// taken only as calls: `fn read_block(` declares one, and `.encode_utf16()` is a method of `str`.
 // FR-105, stage E124: `symbols::replace_all` hands back the selection with its signs, a copy of the text.
-const HANDED_BACK: [&str; 4] = [
+// FR-106, stage E127: `case::step` and `case::render` hand back the text in a state of the circle.
+const HANDED_BACK: [&str; 6] = [
     "read_block(",
     "encode_utf16(",
     "string_from_units(",
     "symbols::replace_all(",
+    "case::step(",
+    "case::render(",
 ];
 
 /// The starts of a line that declares a function rather than makes anything.
@@ -5516,9 +5578,14 @@ fn every_working_copy_of_the_text_is_released_through_the_volatile_zeroing() {
             Release::DroppedBy(owner) => {
                 let drop_impl = format!("impl Drop for {owner} {{");
 
+                // FR-106, stage E127: a `String` is zeroed by `buffer::zero_string` — `zero_slice`
+                // over its bytes, the same volatile write (stage E124 made it for the strings).
+                let dropped = body_after(product, &drop_impl);
+
                 body.contains(&format!("{owner} {{"))
                     && product.contains(&drop_impl)
-                    && body_after(product, &drop_impl).contains("buffer::zero_slice(")
+                    && (dropped.contains("buffer::zero_slice(")
+                        || dropped.contains("buffer::zero_string("))
             }
         };
 
@@ -6149,4 +6216,187 @@ fn the_third_key_over_no_selection_times_out_as_ever() {
         Outcome::NoSelection,
         "no selection: the handler ends the press"
     );
+}
+
+// -----------------------------------------------------------------------------------------
+// FR-106, stage E127 (task T-127-4) — the fourth key, «Сменить регистр», over a selection
+// -----------------------------------------------------------------------------------------
+
+/// The plan of a press of the fourth key on the bench.
+fn plan_of_the_case() -> Plan {
+    Plan::for_case(Duration::from_millis(300), Duration::from_millis(200), 0)
+}
+
+/// **The selection one step round the circle, pasted and selected back; the layout not switched;
+/// the clipboard owed back** — steps 1–4, 6 and 8 of FR-61, step 5 the circle of FR-106, no step 7;
+/// the text pasted selected back by its caret stops (решение 208.273).
+#[test]
+fn the_fourth_key_changes_the_case_of_a_selection_and_selects_it_back() {
+    // The circle over a selection is one per process, and a stroke recorded by another test of this
+    // file closes it: the tests that touch the state of the process take turns.
+    let _serialised = serialised();
+    selection::close_case_circle();
+    let mut bench = Bench::with_selection("пРИВЕТ. кАК ДЕЛА");
+    let outcome = selection::run(&mut bench, &plan_of_the_case());
+
+    assert_eq!(outcome, Outcome::CaseDone { changed: true });
+    assert!(!outcome.falls_back(), "never handed back to the typing");
+    assert_eq!(bench.written.as_deref(), Some("ПРИВЕТ. КАК ДЕЛА"));
+    assert!(bench.ran(Step::Paste));
+    assert_eq!(bench.selected_back, Some(16), "the sixteen letters pasted");
+    assert!(
+        !bench.ran(Step::Switch),
+        "the layout is not the fourth key's"
+    );
+    assert_eq!(bench.switched, None);
+    assert!(bench.ran(Step::RestoreClipboard), "step 8 as ever");
+}
+
+/// **The circle goes on over the selection** (п. 4, п. 6, решение 208.273): each press finds the text
+/// the last one selected back and gives the next state — round to «как было» and on; a selection that
+/// is not the text of the circle begins a new one, the text never spoilt; a key, a click, a change of
+/// focus close it.
+#[test]
+fn the_circle_goes_on_over_the_selection_while_only_this_key_is_pressed() {
+    // The circle over a selection is one per process, and a stroke recorded by another test of this
+    // file closes it: the tests that touch the state of the process take turns.
+    let _serialised = serialised();
+    let press = |selected: &str| {
+        let mut bench = Bench::with_selection(selected);
+        let outcome = selection::run(&mut bench, &plan_of_the_case());
+        assert_eq!(outcome, Outcome::CaseDone { changed: true }, "{selected}");
+        bench.written.expect("written")
+    };
+
+    selection::close_case_circle();
+    let mut on_screen = "пРИВЕТ".to_owned();
+    for expected in ["ПРИВЕТ", "привет", "Привет", "пРИВЕТ", "ПРИВЕТ"]
+    {
+        on_screen = press(&on_screen);
+        assert_eq!(on_screen, expected, "the circle over the selection");
+    }
+
+    // Another selection — a new circle from it.
+    assert_eq!(press("hELLO"), "HELLO");
+    assert_eq!(press("HELLO"), "hello");
+    // Closed by the typing buffer (a key, a click, a focus): the next press begins anew, from the
+    // text as it stands — «hello» is «как было» now, and the next step from it is ВСЕ ЗАГЛАВНЫЕ.
+    selection::close_case_circle();
+    assert_eq!(press("hello"), "HELLO");
+    assert_eq!(press("HELLO"), "hello", "a new circle goes on");
+    selection::close_case_circle();
+}
+
+/// **Lines: `\r\n` is one caret stop** (решение 208.273) — the selection of two lines is selected
+/// back with one stop for the break.
+#[test]
+fn a_line_break_is_one_caret_stop() {
+    // The circle over a selection is one per process, and a stroke recorded by another test of this
+    // file closes it: the tests that touch the state of the process take turns.
+    let _serialised = serialised();
+    selection::close_case_circle();
+    let mut bench = Bench::with_selection("ab\r\ncd");
+    let outcome = selection::run(&mut bench, &plan_of_the_case());
+    assert_eq!(outcome, Outcome::CaseDone { changed: true });
+    assert_eq!(bench.written.as_deref(), Some("AB\r\nCD"));
+    assert_eq!(bench.selected_back, Some(5), "a, b, the break, c, d");
+    selection::close_case_circle();
+
+    assert_eq!(
+        lang_switcher::inject::caret_stops(&"a\nb\rc".encode_utf16().collect::<Vec<_>>()),
+        5
+    );
+    assert_eq!(
+        lang_switcher::inject::caret_stops(&"\r\n\r\n".encode_utf16().collect::<Vec<_>>()),
+        2
+    );
+}
+
+/// **A selection without case is not touched** — nothing written, nothing pasted, nothing selected
+/// back, the clipboard owed back; the press is a refusal (п. 4).
+#[test]
+fn a_selection_without_case_is_not_touched() {
+    // The circle over a selection is one per process, and a stroke recorded by another test of this
+    // file closes it: the tests that touch the state of the process take turns.
+    let _serialised = serialised();
+    selection::close_case_circle();
+    let mut bench = Bench::with_selection("12345 — 3.14 שלום");
+    let outcome = selection::run(&mut bench, &plan_of_the_case());
+
+    assert_eq!(outcome, Outcome::CaseDone { changed: false });
+    assert!(!outcome.falls_back());
+    assert_eq!(bench.written, None);
+    assert!(!bench.ran(Step::Write) && !bench.ran(Step::Paste) && !bench.ran(Step::SelectBack));
+    assert!(bench.ran(Step::RestoreClipboard));
+}
+
+/// **A paste the system did not take: nothing selected back, no circle** — the next press begins a
+/// new one from what is selected.
+#[test]
+fn a_refused_paste_selects_nothing_back_and_keeps_no_circle() {
+    // The circle over a selection is one per process, and a stroke recorded by another test of this
+    // file closes it: the tests that touch the state of the process take turns.
+    let _serialised = serialised();
+    selection::close_case_circle();
+    let mut bench = Bench::with_selection("abc");
+    bench.fail_at = Some(Step::Paste);
+    let outcome = selection::run(&mut bench, &plan_of_the_case());
+    assert_eq!(outcome, Outcome::CaseDone { changed: false });
+    assert!(!bench.ran(Step::SelectBack));
+
+    // «abc» is still on the screen: a new circle, ВСЕ ЗАГЛАВНЫЕ first.
+    let mut bench = Bench::with_selection("abc");
+    let _ = selection::run(&mut bench, &plan_of_the_case());
+    assert_eq!(bench.written.as_deref(), Some("ABC"));
+    selection::close_case_circle();
+}
+
+/// **No selection: step 3 times out** — the eight steps say so as ever, and the handler of the UI
+/// thread ends the press of the fourth key there (`Outcome::CaseDone`), never handing it back.
+#[test]
+fn the_fourth_key_over_no_selection_times_out_as_ever() {
+    let outcome = selection::run(&mut Bench::without_selection(), &plan_of_the_case());
+    assert_eq!(outcome, Outcome::NoSelection);
+}
+
+/// **A selection back that did not cover the text pasted spoils nothing** (решение 208.273): when the
+/// count of caret stops missed — one stop short, one too many, a line break counted otherwise — the
+/// next copy is not the text of the circle, and the press begins a new circle from what is selected:
+/// only its own letters change case, nothing of the text the circle remembered is put in.
+#[test]
+fn a_selection_back_that_missed_begins_a_new_circle_and_spoils_nothing() {
+    // The circle over a selection is one per process, and a stroke recorded by another test of this
+    // file closes it: the tests that touch the state of the process take turns.
+    let _serialised = serialised();
+
+    for (pasted_from, selected_next) in [
+        ("пРИВЕТ", "ПРИВЕ"),
+        ("пРИВЕТ", " ПРИВЕТ"),
+        ("ab\r\ncd", "AB\r\nC"),
+        ("ab\r\ncd", "B\r\nCD"),
+    ] {
+        selection::close_case_circle();
+        let mut first = Bench::with_selection(pasted_from);
+        assert_eq!(
+            selection::run(&mut first, &plan_of_the_case()),
+            Outcome::CaseDone { changed: true }
+        );
+
+        let mut next = Bench::with_selection(selected_next);
+        let outcome = selection::run(&mut next, &plan_of_the_case());
+        let written = next.written.expect("a new circle writes");
+        assert_eq!(outcome, Outcome::CaseDone { changed: true });
+        assert_eq!(
+            written.to_lowercase(),
+            selected_next.to_lowercase(),
+            "{pasted_from:?} then {selected_next:?}: only the case of what is selected changes"
+        );
+        assert_eq!(
+            written.chars().count(),
+            selected_next.chars().count(),
+            "{selected_next:?}: no character more, none less"
+        );
+        assert_ne!(written, selected_next, "a step of a new circle");
+    }
+    selection::close_case_circle();
 }

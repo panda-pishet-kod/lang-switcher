@@ -2205,6 +2205,7 @@ fn armed() -> Mode {
         viewer_in_front: false,
         switch: hook::SwitchKey::NONE,
         replace: hook::SwitchKey::NONE,
+        case: hook::SwitchKey::NONE,
     }
 }
 

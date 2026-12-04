@@ -1847,6 +1847,24 @@ pub const IDS_STATUS_REPLACE_KEY: u16 = 3395;
 pub const IDS_GROUP_EXTRA_KEYS: u16 = 3396;
 /// «Замена знаков и смена регистра — по своим клавишам, по желанию» — the subtitle of the section.
 pub const IDS_SECTION_EXTRA_KEYS_SUB: u16 = 3397;
+// ⭐ FR-106, stage E127 — the fourth hotkey, «Сменить регистр»: 3470…3476, the texts of section 2 of
+// the TZ, accepted by the owner (208.264 (1)). The row 3470… beside the row of the messages of the stage
+// (`WM_APP + 70…79`): the stages of 2.0.0 run side by side. The buttons of the warning are the third
+// key's (3392, 3393). In the 64 languages in English until the wave (`tests\support\excused.rs`).
+/// «Сменить регистр:» — the label of the group of the fourth key, before its switch.
+pub const IDS_CASE_LABEL: u16 = 3470;
+/// «По своей клавише: пРИВЕТ → ПРИВЕТ → привет → Привет.» — the line under the group while it is off.
+pub const IDS_CASE_HINT_OFF: u16 = 3471;
+/// «Меняет регистр выделенного или последнего слова: …» — the line under the field while it is on.
+pub const IDS_CASE_HINT_ON: u16 = 3472;
+/// «Смена регистра может мешать работе» — the title of the warning of turning it on.
+pub const IDS_CASE_WARN_TITLE: u16 = 3473;
+/// What the fourth key may get in the way of — the text of the warning.
+pub const IDS_CASE_WARN_TEXT: u16 = 3474;
+/// «Эта клавиша уже меняет регистр — выберите другую.» — [`Refusal::TakenByCase`].
+pub const IDS_CAPTURE_TAKEN_CASE: u16 = 3475;
+/// «Смена регистра: {0}» — the line of «Состояние» naming the fourth key in force.
+pub const IDS_STATUS_CASE_KEY: u16 = 3476;
 /// «Что нового в {0}…» — the entry of the menu a week after an update, T-119-7.
 pub const IDS_MENU_WHATSNEW: u16 = 3278;
 /// «Сообщать об обновлениях программы» — the switch of «От автора», T-119-10. The last of the block

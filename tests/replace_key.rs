@@ -288,6 +288,7 @@ fn with_third(replace: (u16, u16)) -> Mode {
         viewer_in_front: false,
         switch: SwitchKey::NONE,
         replace: SwitchKey::from_word(replace.0, replace.1),
+        case: SwitchKey::NONE,
     }
 }
 
