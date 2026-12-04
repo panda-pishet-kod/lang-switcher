@@ -155,9 +155,9 @@ letter frequencies are in the program, not the texts.
 `Pause/Break` by default. In the settings window you can set another key, alone or with `Ctrl`,
 `Alt` and `Shift` (`Ctrl+F12`, `Alt+Shift+K`), a **double tap of `Shift`** — two short taps in a
 row — or a **tap of `Ctrl+Alt`**. No `Pause` key? Try `Fn+Pause`, a combination such as `Ctrl+F12`,
-`CapsLock` or the double `Shift`. While the one key is `Pause`, the section «Hotkey» says so under
+`CapsLock` or the double `Shift`. While the one key is `Pause`, the section «Hotkeys» says so under
 the field — «No Pause key? A double Shift works too.» — and the welcome letter says the same, with
-the way there: «Settings → Hotkey».
+the way there: «Settings → Hotkeys».
 
 **A tap of `Ctrl+Alt`.** Press `Ctrl` and the left `Alt` together and let both go: the tap counts
 when the last of them is up within 0.4 s of the first press and no other key or mouse button came
@@ -185,7 +185,7 @@ trigger   = "press"     # press; double_tap (with key = "Shift" only); tap (Ctrl
 A tap of `Ctrl+Alt` is `key = "LeftAlt"`, `modifiers = ["Ctrl"]`, `trigger = "tap"`.
 
 **One key or two.** «One key», the default, fixes the typed word and switches the layout, as before.
-With «Two keys» in the section «Hotkey» each key has one job. «Fix typed text» only fixes: with
+With «Two keys» in the section «Hotkeys» each key has one job. «Fix typed text» only fixes: with
 nothing typed or selected it does nothing and knocks. «Switch layout» only switches to the next
 layout of the program and leaves the text, the selection and the clipboard as they are — after a word
 and a space it switches the layout for the next word. The second key is set the way the first one is;
@@ -205,6 +205,29 @@ trigger = "press"       # press, double_tap (Shift) or tap (a single Ctrl, or Ct
 An older version of the program does not know this section: it works with one key and forgets the
 second one when it saves its settings. Nor does it know a tap of `Ctrl+Alt`: version 1.6.1 uses
 `Pause` instead and says under the field that it does not recognize the key.
+
+**Replace symbols — the third key (since 2.0.0).** The group «Replace symbols:» of the section
+«Hotkeys» is off by default. Turning it on first warns that the replace key works in every program —
+«Turn on anyway» or «Don’t turn on»; the key is set the way the first one is (a single `Ctrl` is not).
+A press replaces the combination at the end of what is typed left of the cursor — `(c)` → ©, `3/4` → ¾,
+`->` → → — or every combination in the selected text; a second press right after a replacement of the
+typed text puts it back (after a selection, `Ctrl+Z` of the program does). A combination typed with the
+same keys in the Russian layout (`(с)`) gives the symbol too. The layout is not switched. In a password
+field and in a program of «Exceptions» the key does nothing and makes no sound. In a classic console and
+in an AnyDesk or RustDesk window it changes nothing and knocks: the symbol cannot be typed there.
+Windows Terminal takes the symbols. It is not autocorrection: nothing is replaced while you type. All 30
+symbols are on the page «Which symbols are replaced»:
+https://panda-pishet-kod.dev/en/langswitcher/docs/symbols/?lang=en (the link is under the group too).
+
+```toml
+[replace_hotkey]
+enabled = true          # the switch of the group; false — off (the key is kept for later)
+key     = "F8"          # names as in [hotkey]
+trigger = "press"       # press, double_tap (Shift) or tap (Ctrl+Alt)
+```
+
+An older version of the program does not know this section: it reads the file without a refusal and
+forgets the third key when it saves its settings.
 
 ## Security and trust
 

@@ -4,6 +4,17 @@ Every published version of Lang Switcher, newest first. The full text of each re
 SHA-256, what was measured and what was not — is on the [Releases](https://github.com/panda-pishet-kod/lang-switcher/releases)
 page. Dates are the days the releases were published (UTC).
 
+## 2.0.0 — не выпущено
+
+- Replace symbols: a third hotkey, «Replace symbols», off by default. Turned on through a warning in the section
+  «Hotkeys» (until now «Hotkey»), it replaces the combination at the end of what is typed — `(c)` → ©, `3/4` → ¾,
+  `->` → → and 27 more — or every combination in the selected text; a second press right after a replacement of
+  the typed text puts it back. The same keys typed in the Russian layout work too. Not autocorrection: nothing is
+  replaced while you type. The layout is not switched. A password field and the programs of «Exceptions» are left
+  alone without a sound; a classic console and the windows of AnyDesk and RustDesk cannot take the symbols — the
+  press knocks and changes nothing; Windows Terminal takes them. All 30 symbols — on the page «Which symbols are
+  replaced» of the author's site, linked under the group. No new network request.
+
 ## 1.9.0 — 2026-11-27
 
 *The author's cards.*
