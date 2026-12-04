@@ -3169,6 +3169,13 @@ impl<C: Content> Handler for Host<C> {
                 }
                 None
             }
+            // ⭐ Stage E126: a window of the program came forward — the field verdict of FR-71 is
+            // asked for it, since its coming raises no event the program hears; its fields then keep
+            // the typing buffer the press converts (`guard::request_probe_for_own_window`).
+            WM_ACTIVATE if !self.is_menu() => {
+                let _ = crate::guard::request_probe_for_own_window();
+                None
+            }
             WM_DESTROY => {
                 self.close_drop(hwnd, false);
                 // No tick outlives its window (in rest — zero).

@@ -3405,6 +3405,7 @@ pub fn on_hotkey() -> Option<Replaced> {
         target,
         on_screen,
         back,
+        rendered: _,
         cycle_len,
         beyond_the_model,
     } = take_press()?;
@@ -3544,6 +3545,13 @@ pub fn note_press(outcome: Option<&Replaced>, cycle_len: usize) {
         return;
     }
 
+    note_conversion_done(cycle_len);
+}
+
+/// **The bookkeeping of a conversion that reached the screen** — the body of [`note_press`], and
+/// since stage E126 of the press in a field of this program too ([`note_own_field_press`]): one
+/// body, so that the two roads cannot come to differ on the last row of FR-10 or on FR-32.
+fn note_conversion_done(cycle_len: usize) {
     crate::buffer::with(|recorder| {
         // The last row of the FR-10 table, as module `buffer` describes it: the session is
         // marked converted and the buffer is deliberately **not** flushed, so that FR-32 can
@@ -3579,6 +3587,10 @@ struct Press {
     /// the first. The keystroke path switches back to it when its packet did not reach the screen
     /// (Н12, decision 127.3); the other paths never read it.
     back: LayoutId,
+    /// ⭐ Stage E126: whether `back` is the layout of a previous press's rendering (`true`) or the
+    /// layout the run was typed in (`false`) — what a field of this program is checked against
+    /// ([`own_field_press`]); the other paths never read it.
+    rendered: bool,
     /// How many layouts the cycle walks, so that the counter can be advanced by the same number
     /// the target was chosen with.
     cycle_len: usize,
@@ -3686,10 +3698,134 @@ fn take_press() -> Option<Press> {
             on_screen,
             // Stage Э96: the layout the text on the screen is in — see `Press::back`.
             back: previous.unwrap_or(origin),
+            rendered: previous.is_some(),
             cycle_len: cycle.len(),
         })
     })
     .flatten()
+}
+
+// ---------------------------------------------------------------------------------------
+// ⭐ Stage E126 — a word typed in a text field of this program
+// ---------------------------------------------------------------------------------------
+
+/// ⭐ **A press over a word typed in a text field of this program** — stage E126 (обращение
+/// VT82G5SH, решение 208.262 (3)): what the UI thread needs to put the word right in the field
+/// itself, with no `Backspace`, no packet and no clipboard ([`crate::own_field`]).
+///
+/// The same strokes, the same target and the same [`convert::convert_strokes`] as [`on_hotkey`] —
+/// one [`take_press`] — so the field gets the word a window of another program would get, and a
+/// second press gives the run back (FR-26, FR-32, FR-33). Only the delivery differs.
+pub struct OwnTyped {
+    /// What stands left of the caret now: the run as typed on the first press, the previous press's
+    /// rendering from the second on (FR-32). The field is checked against it, and it is what is
+    /// taken off.
+    pub shown: Vec<u16>,
+    /// What goes in its place — the strokes rendered into `target`.
+    pub text: Vec<u16>,
+    /// The layout `text` is in — step 5 of FR-40 switches the window to it.
+    pub target: LayoutId,
+    /// How many layouts the cycle walks — FR-32, for [`note_own_field_press`].
+    pub cycle_len: usize,
+    /// How many strokes the run held: the press is noted only over the same run.
+    pub strokes: usize,
+}
+
+impl Drop for OwnTyped {
+    /// SEC-01, SEC-02: both copies of the user's word go back to the allocator as zeroes.
+    fn drop(&mut self) {
+        crate::buffer::zero_slice(&mut self.shown);
+        crate::buffer::zero_slice(&mut self.text);
+    }
+}
+
+/// ⭐ **The typing buffer's half of a press in a field of this program** — stage E126. `None` when
+/// there is no word to convert ([`take_press`]'s refusals) and when a stroke of the run is beyond
+/// the model of the target (stage E107, T-107-6 (г)): that press is left to [`on_hotkey`], which
+/// refuses it with its tone and its line of the journal, sending nothing.
+///
+/// Input thread, in its message loop, like [`on_hotkey`]; nothing is sent and nothing is waited for.
+pub fn own_field_press() -> Option<OwnTyped> {
+    let Press {
+        mut strokes,
+        target,
+        back,
+        rendered,
+        cycle_len,
+        beyond_the_model,
+        ..
+    } = take_press()?;
+
+    let typed = if beyond_the_model {
+        None
+    } else {
+        let shown = if rendered {
+            // From the second press on the screen holds the previous press's rendering (FR-32).
+            crate::buffer::with(|recorder| {
+                recorder
+                    .cache()
+                    .and_then(|cache| cache.get(back))
+                    .and_then(|previous| render(&strokes, previous))
+            })
+            .flatten()
+        } else {
+            // The run as the user typed it — the text `OnScreen::as_typed` counts.
+            Some(
+                strokes
+                    .iter()
+                    .filter(|stroke| !stroke.is_dead())
+                    .flat_map(|stroke| stroke.produced().units().to_vec())
+                    .collect(),
+            )
+        };
+        match (shown, render(&strokes, &target)) {
+            (Some(shown), Some(text)) => Some(OwnTyped {
+                shown,
+                text,
+                target: target.layout(),
+                cycle_len,
+                strokes: strokes.len(),
+            }),
+            (shown, text) => {
+                for mut copy in [shown, text].into_iter().flatten() {
+                    crate::buffer::zero_slice(&mut copy);
+                }
+                None
+            }
+        }
+    };
+
+    // SEC-01, SEC-02 — the copy of the strokes, as in `on_hotkey`.
+    crate::buffer::zero_slice(&mut strokes);
+    typed
+}
+
+/// `strokes` rendered into `map` by [`convert::convert_strokes`], cut to what was written.
+fn render(strokes: &[Keystroke], map: &LayoutMap) -> Option<Vec<u16>> {
+    let mut text = vec![0u16; convert::max_units(strokes.len())];
+    match convert::convert_strokes(strokes, map, &mut text) {
+        Ok(len) => {
+            // What is cut off was never written: zeroes.
+            text.truncate(len);
+            Some(text)
+        }
+        Err(_) => {
+            crate::buffer::zero_slice(&mut text);
+            None
+        }
+    }
+}
+
+/// ⭐ **The press in a field of this program reached the field** — stage E126: the last row of FR-10
+/// and FR-32, the bookkeeping of [`note_press`] ([`note_conversion_done`]), when the run is still the
+/// one the press converted (`strokes` of them). Answers whether it was noted; a run that changed in
+/// between — a key typed after the press and before the field was put right — is not.
+pub fn note_own_field_press(cycle_len: usize, strokes: usize) -> bool {
+    if crate::buffer::len() != strokes {
+        return false;
+    }
+    note_conversion_done(cycle_len);
+    true
 }
 
 /// **The cycle of section 4.4 for the layouts a cache holds** — the participating layouts of FR-35
