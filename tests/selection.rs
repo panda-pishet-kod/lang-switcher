@@ -2229,6 +2229,9 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         ("selection::wants_case_selection_path", 1),
         ("selection::Outcome", 3),
         ("selection::handle_case_forget", 1),
+        // ⭐ Stage E127 (ТЗ Э127 п. 9): which extra key a text field of this program is asked about
+        // (`own_field::press_extra`) — the third key's handler and the fourth's, once each.
+        ("selection::Extra::", 2),
         // T-07-2: the far end of the handoff.
         ("selection::handle_selection_message", 1),
         // T-13-13: the two ceilings, read where the publication clamps.
@@ -2248,12 +2251,12 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         );
     }
 
-    // And nothing else of module `selection` reaches `app.rs`: sixteen lines (ten before stage
-    // E124, thirteen before stage E127), all named above.
+    // And nothing else of module `selection` reaches `app.rs`: eighteen lines (ten before stage
+    // E124, thirteen before stage E127, sixteen before its own fields), all named above.
     let everything = code_lines_with(&source, "selection::");
     assert_eq!(
         everything.len(),
-        16,
+        18,
         "nothing else of module selection reaches app.rs: {everything:?}"
     );
 }
@@ -5339,15 +5342,15 @@ const TEXT_COPIES: [TextCopy; 14] = [
     // for the caret stops; and the text a kept circle shows, compared with the selection.
     TextCopy {
         name: "the selection as it was, kept by the circle of the fourth key",
-        function: "fn case_in_selection<P: Path>(",
+        function: "pub(crate) fn case_selection_step(",
         made_by: ".to_owned()",
         released: Release::DroppedBy("CaseSelection"),
     },
     TextCopy {
         name: "the text the fourth key writes, the selection one step round the circle",
-        function: "fn case_in_selection<P: Path>(",
+        function: "pub(crate) fn case_selection_step(",
         made_by: "case::step(&circle.as_was, circle.state)",
-        released: Release::ZeroedHere("buffer::zero_string(&mut changed)"),
+        released: Release::DroppedBy("CaseSelectionStep"),
     },
     TextCopy {
         name: "the units of that text, counted for the caret stops it is selected back by",

@@ -4188,21 +4188,31 @@ unsafe extern "system" fn window_proc(
                     let _ = post_to(Role::Ui, sound_message_for(late_press(took)));
                 }
 
+                // ⭐ **Stage E127 (ТЗ Э127 п. 9) — a text field of this program in front takes the press
+                // by the road of stage E126** (`own_field::press_extra`), before the fork below: its own
+                // thread puts the field right, no packet, no clipboard. Nothing the key could change there —
+                // the knock at once; not such a field — the fork as it was. The input window only (SEC-05).
+                let own = crate::own_field::press_extra(crate::selection::Extra::Symbols);
+                if own == crate::own_field::ExtraPress::Refused {
+                    let _ = post_to(Role::Ui, sound_message_for(Press::Refused));
+                }
+
                 let (field, excluded) = crate::guard::state_now();
                 let tail_is_empty = crate::buffer::is_empty() && !crate::buffer::has_symbol_undo();
 
-                let tail = match replace_key_act(
-                    crate::buffer::is_installed(),
-                    tail_is_empty,
-                    field,
-                    excluded,
-                ) {
-                    ReplaceAct::Nothing => false,
-                    ReplaceAct::Tail => true,
-                    // Not taken (FR-65 off, a console or a viewer, our own window): the typing,
-                    // which is empty — the knock of a refusal.
-                    ReplaceAct::Selection => !crate::selection::wants_symbols_selection_path(),
-                };
+                let tail = own == crate::own_field::ExtraPress::NotHere
+                    && match replace_key_act(
+                        crate::buffer::is_installed(),
+                        tail_is_empty,
+                        field,
+                        excluded,
+                    ) {
+                        ReplaceAct::Nothing => false,
+                        ReplaceAct::Tail => true,
+                        // Not taken (FR-65 off, a console or a viewer, our own window): the typing,
+                        // which is empty — the knock of a refusal.
+                        ReplaceAct::Selection => !crate::selection::wants_symbols_selection_path(),
+                    };
 
                 if tail {
                     let press = replace_key_press(crate::inject::on_replace_key());
@@ -4225,21 +4235,31 @@ unsafe extern "system" fn window_proc(
                     let _ = post_to(Role::Ui, sound_message_for(late_press(took)));
                 }
 
+                // ⭐ **Stage E127 (ТЗ Э127 п. 9) — a text field of this program in front takes the press
+                // by the road of stage E126** (`own_field::press_extra`), before the fork below: its own
+                // thread puts the field right, no packet, no clipboard. Nothing the key could change there —
+                // the knock at once; not such a field — the fork as it was. The input window only (SEC-05).
+                let own = crate::own_field::press_extra(crate::selection::Extra::Case);
+                if own == crate::own_field::ExtraPress::Refused {
+                    let _ = post_to(Role::Ui, sound_message_for(Press::Refused));
+                }
+
                 let (field, excluded) = crate::guard::state_now();
                 let tail_is_empty = crate::buffer::is_empty() && !crate::buffer::has_case_circle();
 
-                let tail = match replace_key_act(
-                    crate::buffer::is_installed(),
-                    tail_is_empty,
-                    field,
-                    excluded,
-                ) {
-                    ReplaceAct::Nothing => false,
-                    ReplaceAct::Tail => true,
-                    // Not taken (FR-65 off, a console or a viewer, our own window): the word, which
-                    // is empty — the knock of a refusal.
-                    ReplaceAct::Selection => !crate::selection::wants_case_selection_path(),
-                };
+                let tail = own == crate::own_field::ExtraPress::NotHere
+                    && match replace_key_act(
+                        crate::buffer::is_installed(),
+                        tail_is_empty,
+                        field,
+                        excluded,
+                    ) {
+                        ReplaceAct::Nothing => false,
+                        ReplaceAct::Tail => true,
+                        // Not taken (FR-65 off, a console or a viewer, our own window): the word, which
+                        // is empty — the knock of a refusal.
+                        ReplaceAct::Selection => !crate::selection::wants_case_selection_path(),
+                    };
 
                 if tail {
                     let press = case_key_press(crate::inject::on_case_key());

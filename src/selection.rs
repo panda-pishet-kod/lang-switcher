@@ -4627,11 +4627,40 @@ pub fn wants_selection_path() -> bool {
 /// The next press goes on with it when the circle is open **and** the selection is the text its state
 /// put there; anything else — a new circle from what is selected, and the text is never spoilt.
 fn case_in_selection<P: Path>(session: &mut Session<'_, P>, text: &str) -> Outcome {
-    // Closed here, opened again below only by a press that changed the text: a refusal leaves no
-    // circle behind.
+    let Some(step) = case_selection_step(text) else {
+        return Outcome::CaseDone { changed: false };
+    };
+
+    let written = session.path.write(&step.changed).is_ok();
+    let pasted = written && chord_delivered(session.path.paste());
+    let selected = pasted && {
+        let mut units: Vec<u16> = step.changed.encode_utf16().collect();
+        let stops = crate::inject::caret_stops(&units);
+        crate::buffer::zero_slice(&mut units);
+        session.path.select_back(stops).is_complete()
+    };
+
+    // The circle goes on only over a text selected back; otherwise its `Drop` closes it.
+    if selected {
+        step.keep();
+    }
+
+    Outcome::CaseDone { changed: pasted }
+}
+
+/// ⭐ **One press of the fourth key over a selected `text`** — FR-106, решение 208.273: the circle it
+/// goes on with (open, and `text` is what its state put on the screen) or a new one from `text`, the
+/// state it goes to and that state's text ([`CaseSelectionStep::changed`]). `None` — every state is
+/// the same text. One body for the eight steps ([`case_in_selection`]) and for a field of this program
+/// (`own_field`, stage E126 road): each puts the text in, selects it back, then [`CaseSelectionStep::keep`].
+///
+/// The circle is opened here, before the text goes in — a key the person presses from now on closes
+/// it, and our own paste and selection (FR-03) never reach the typing buffer; a step dropped without
+/// `keep` closes it again.
+pub(crate) fn case_selection_step(text: &str) -> Option<CaseSelectionStep> {
     let open = CASE_CIRCLE_OPEN.swap(false, Ordering::Relaxed);
     let memory = CASE_SELECTION.with(|slot| slot.borrow_mut().take());
-    let mut circle = match memory.filter(|memory| open && memory.shows(text)) {
+    let circle = match memory.filter(|memory| open && memory.shows(text)) {
         Some(memory) => memory,
         None => CaseSelection {
             as_was: text.to_owned(),
@@ -4639,35 +4668,45 @@ fn case_in_selection<P: Path>(session: &mut Session<'_, P>, text: &str) -> Outco
         },
     };
 
-    let Some((state, mut changed)) = crate::case::step(&circle.as_was, circle.state) else {
-        return Outcome::CaseDone { changed: false };
-    };
+    let (state, changed) = crate::case::step(&circle.as_was, circle.state)?;
 
-    // Open before the paste: a key the person presses from here on closes the circle, and our own
-    // paste and selection (FR-03) never reach the typing buffer.
     CASE_CIRCLE_OPEN.store(true, Ordering::Relaxed);
+    Some(CaseSelectionStep {
+        circle: Some(circle),
+        state,
+        changed,
+    })
+}
 
-    let written = session.path.write(&changed).is_ok();
-    let pasted = written && chord_delivered(session.path.paste());
-    let selected = pasted && {
-        let mut units: Vec<u16> = changed.encode_utf16().collect();
-        let stops = crate::inject::caret_stops(&units);
-        crate::buffer::zero_slice(&mut units);
-        session.path.select_back(stops).is_complete()
-    };
+/// ⭐ **A step of the circle over a selection, waiting to be put in** — [`case_selection_step`]. Its
+/// `Drop` zeroes the text (SEC-02) and, unless [`Self::keep`] took the circle, closes it.
+pub(crate) struct CaseSelectionStep {
+    circle: Option<CaseSelection>,
+    state: crate::case::State,
+    /// The text of the next state — what goes in place of the selection.
+    pub(crate) changed: String,
+}
 
-    // SEC-01, SEC-02: the copy of the person's text goes back zeroed.
-    crate::buffer::zero_string(&mut changed);
-
-    if selected {
-        circle.state = state;
-        CASE_SELECTION.with(|slot| *slot.borrow_mut() = Some(circle));
-    } else {
-        // Nothing to go on with: the circle and its text go now (the `Drop` zeroes it).
-        CASE_CIRCLE_OPEN.store(false, Ordering::Relaxed);
+impl CaseSelectionStep {
+    /// **The text is in and selected back**: the circle stands at the new state and waits for the next
+    /// press on this thread, open.
+    pub(crate) fn keep(mut self) {
+        if let Some(mut circle) = self.circle.take() {
+            circle.state = self.state;
+            CASE_SELECTION.with(|slot| *slot.borrow_mut() = Some(circle));
+        }
     }
+}
 
-    Outcome::CaseDone { changed: pasted }
+impl Drop for CaseSelectionStep {
+    fn drop(&mut self) {
+        // SEC-01, SEC-02: the copy of the person's text goes back zeroed.
+        crate::buffer::zero_string(&mut self.changed);
+        if self.circle.take().is_some() {
+            // Nothing to go on with: the circle and its text go now (their `Drop` zeroes them).
+            CASE_CIRCLE_OPEN.store(false, Ordering::Relaxed);
+        }
+    }
 }
 
 /// ⭐ **The circle of the fourth key over a selection** — FR-106, решение 208.273: the text «как было»

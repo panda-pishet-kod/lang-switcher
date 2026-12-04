@@ -22,6 +22,8 @@ page. Dates are the days the releases were published (UTC).
   click starts a new circle. Letters are changed by the defaults of Unicode, one for one (`ß`, `İ` stay);
   the layout is not switched. Not where the replacement of symbols is not: a password field, «Exceptions»,
   a classic console, AnyDesk and RustDesk. No new network request.
+- The replacement of symbols and the change of case work in the program's own text fields too («Write to the
+  author», «Manually» of the exclusions) — right in the field, without the clipboard, as the hotkey does there.
 - In the program's own text fields — «Write to the author» and «Manually» of the exclusions — the hotkey fixes the
   word typed and the selected text right in the field, without the clipboard: a second press gives the word back, and
   the layout switches as anywhere else. Before, the selected text there was never converted, and the word typed only
