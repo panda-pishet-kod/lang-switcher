@@ -6635,6 +6635,66 @@ fn after_the_update_a_file_of_1_9_0_shows_the_icon_1_9_0_showed() {
     }
 }
 
+/// **Task T-128-2 — the choice «Буквы» is the plate of the letters of the layout, a country with a
+/// flag included, and it follows the layout as the flag does.** From the flag to the letters and
+/// back the record is drawn anew in the same update; the subscription is the flag's.
+///
+/// Red before (on `df30cf3`): `TrayIcon::Letters` does not exist, the test does not build.
+#[test]
+fn the_letters_are_the_icon_while_the_letters_are_chosen() {
+    use lang_switcher::flags::Face;
+    use lang_switcher::layouts::LayoutId;
+
+    let _flag = flag_tests();
+
+    let window = TestWindow::new();
+    let product = ProductImage::open();
+    let mut tray = Tray::install_at(window.handle, product.instance(), None)
+        .expect("the tray must install: the icons are in the product binary's resources");
+
+    let english = LayoutId::from_raw(0x0409_0409);
+    let russian = LayoutId::from_raw(0x0419_0419);
+    let plain = tray.shown_icon();
+
+    let mut letters = tray.config().clone();
+    letters.general.tray_icon = TrayIcon::Letters;
+    tray.replace_config(letters);
+    tray.show_flag_of(Some(english));
+
+    assert!(tray.flag_on(), "the letters follow the layout");
+    assert!(tray.watches_the_list(), "with the subscription of the flag");
+    assert_eq!(tray.shown_face(), Some(Face::Plate("EN".to_owned())));
+    assert_ne!(tray.shown_icon(), plain, "the record carries the letters");
+
+    tray.show_flag_of(Some(russian));
+    assert_eq!(
+        tray.shown_face(),
+        Some(Face::Plate("RU".to_owned())),
+        "and follow the next one"
+    );
+
+    let mut flag = tray.config().clone();
+    flag.general.tray_icon = TrayIcon::Flag;
+    tray.replace_config(flag);
+    assert!(
+        matches!(tray.shown_face(), Some(Face::Flag(_))),
+        "the flag in the same update: {:?}",
+        tray.shown_face()
+    );
+
+    let mut back = tray.config().clone();
+    back.general.tray_icon = TrayIcon::Letters;
+    tray.replace_config(back);
+    assert_eq!(tray.shown_face(), Some(Face::Plate("RU".to_owned())));
+
+    let mut off = tray.config().clone();
+    off.general.tray_icon = TrayIcon::Plain;
+    tray.replace_config(off);
+    assert_eq!(tray.shown_face(), None);
+    assert_eq!(tray.shown_icon(), plain, "the icon of FR-90 is back");
+    assert!(!tray.watches_the_list(), "and the subscription is gone");
+}
+
 /// **Task T-119-4 — the subscription to the list of layouts and the switch of the posts live
 /// exactly while the check box is on.** Off by default: `flags::is_on` says no and no subscription
 /// is held; on: both; off again: neither.
