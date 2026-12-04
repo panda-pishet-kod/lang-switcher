@@ -2332,6 +2332,13 @@ pub fn handle_ui_message(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option
         return Some(LRESULT(0));
     }
 
+    // Task T-128-5: «Раскладки…» waits for the key that chose it to be up.
+    if message == WM_TIMER && wparam.0 == LIST_KEYS_TIMER {
+        let hwnd = with_tray(|tray| tray.hwnd)?;
+        list_keys_tick(hwnd);
+        return Some(LRESULT(0));
+    }
+
     if message == WM_TIMER && crate::flags::LIST_TIMERS.contains(&wparam.0) {
         list_timer(wparam.0);
         return Some(LRESULT(0));
@@ -2683,6 +2690,77 @@ fn shell_layout() -> LayoutId {
 
     // SAFETY: reads the layout of a thread by its identifier.
     LayoutId::from_raw(unsafe { GetKeyboardLayout(thread) }.0 as usize)
+}
+
+/// `WM_TIMER` of the program's window: the list of «Раскладки…» waits a moment after the menu and for the
+/// key that chose the item to be let go — task T-128-5, the stand of 2026-12-04 (Windows 10): opened while
+/// Enter was still down, the list got the cursor of the watcher (решение 208.204) and the release of Enter
+/// chose its row and closed it; opened at the very moment the menu went by a key, it did not come up. A
+/// look every [`LIST_KEYS_MS`], at most [`LIST_KEYS_LOOKS`] of them.
+pub const LIST_KEYS_TIMER: usize = 33;
+
+/// The pause between two looks at the keys, ms.
+pub const LIST_KEYS_MS: u32 = 30;
+
+/// The looks at the keys before the list opens all the same (≈ 1,2 s).
+pub const LIST_KEYS_LOOKS: u8 = 40;
+
+/// The looks the list waits whatever the keys (≈ 0,3 s): opened at once after the menu went by a key, the list
+/// of Windows 10 did not come up (the stand of 2026-12-04, 0 of 2), opened 0,4 s later it did (2 of 2).
+pub const LIST_SETTLE_LOOKS: u8 = 10;
+
+thread_local! {
+    /// The looks at the keys left — [`list_keys_tick`].
+    static LIST_KEYS_LEFT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// What a look at the keys of a choice decides (T-128-5): open the list now, or look again. Enter and
+/// the space are the keys a menu item is chosen by; the list waits the first [`LIST_SETTLE_LOOKS`]
+/// whatever the keys, then while either is down — while looks are left. Pure.
+pub fn list_waits_for_the_keys(enter_down: bool, space_down: bool, looks_left: u8) -> bool {
+    let settling = looks_left > LIST_KEYS_LOOKS - LIST_SETTLE_LOOKS;
+    looks_left > 0 && (settling || enter_down || space_down)
+}
+
+/// Whether Enter or the space is down now — `GetAsyncKeyState`.
+fn keys_of_a_choice_down() -> (bool, bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RETURN, VK_SPACE};
+
+    // SAFETY: two plain calls with a virtual key each; the high bit is «down».
+    unsafe {
+        (
+            GetAsyncKeyState(i32::from(VK_RETURN.0)) < 0,
+            GetAsyncKeyState(i32::from(VK_SPACE.0)) < 0,
+        )
+    }
+}
+
+/// «Раскладки…» of the menu: the list opens a moment after the menu went, once the key that chose the
+/// item is up (T-128-5).
+fn open_list_once_the_keys_are_up(hwnd: HWND) {
+    LIST_KEYS_LEFT.with(|left| left.set(LIST_KEYS_LOOKS));
+
+    // SAFETY: the live window of this thread and an identifier of this module; `None` asks for
+    // `WM_TIMER`. A timer that cannot be set opens the list at once.
+    if unsafe { SetTimer(Some(hwnd), LIST_KEYS_TIMER, LIST_KEYS_MS, None) } == 0 {
+        open_list();
+    }
+}
+
+/// [`LIST_KEYS_TIMER`]: one look at the keys; once they are up — or the looks are spent — the list.
+fn list_keys_tick(hwnd: HWND) {
+    let (enter, space) = keys_of_a_choice_down();
+    let left = LIST_KEYS_LEFT.with(std::cell::Cell::get);
+
+    if list_waits_for_the_keys(enter, space, left) {
+        LIST_KEYS_LEFT.with(|cell| cell.set(left - 1));
+        return;
+    }
+
+    // SAFETY: the timer of this window; one-shot by this kill.
+    let _ =
+        unsafe { windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(hwnd), LIST_KEYS_TIMER) };
+    open_list();
 }
 
 /// The layout of the thread of a window by its handle as a value — the layout «before» of a list
@@ -3508,8 +3586,9 @@ pub fn dispatch_command(hwnd: HWND, command: u32) {
         // the changes on the site.
         CMD_WHATSNEW => crate::corner::whats_new(),
 
-        // Task T-128-5: «Раскладки…» — the list a left click on the icon opens, by the same road.
-        CMD_LAYOUTS => open_list(),
+        // Task T-128-5: «Раскладки…» — the list a left click on the icon opens, by the same road, once
+        // the key that chose the item is up.
+        CMD_LAYOUTS => open_list_once_the_keys_are_up(hwnd),
 
         // The ordinary way out. Nothing is cleaned up here: asking `app` to come down leads
         // the UI thread out of its message loop and into the one cleanup path of FR-83,

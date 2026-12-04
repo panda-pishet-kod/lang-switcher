@@ -119,6 +119,49 @@ fn a_word_this_build_does_not_know_reads_by_the_check_box() {
     }
 }
 
+/// **T-128-5, the stand of 2026-12-04 — «Раскладки…» of the menu waits a moment and for the key.**
+/// The list of Windows 10 opened at the very moment the menu went by Enter did not come up, and opened
+/// while Enter was down it was closed by its release; 0,4 s later it came up and stayed (the frames of
+/// `vmlab\out\e128\diag-menu-w10-*`). So the list waits the first looks whatever the keys, then while
+/// Enter or the space is down, and opens when the looks are spent all the same.
+#[test]
+fn the_list_of_the_menu_waits_a_moment_and_for_the_key_that_chose_it() {
+    use lang_switcher::tray::{LIST_KEYS_LOOKS, LIST_SETTLE_LOOKS, list_waits_for_the_keys};
+
+    const {
+        assert!(LIST_SETTLE_LOOKS > 0 && LIST_SETTLE_LOOKS < LIST_KEYS_LOOKS);
+    }
+
+    // The first looks: wait, keys or no keys.
+    for left in (LIST_KEYS_LOOKS - LIST_SETTLE_LOOKS + 1)..=LIST_KEYS_LOOKS {
+        assert!(
+            list_waits_for_the_keys(false, false, left),
+            "settling, {left} left"
+        );
+    }
+
+    // Then: only while Enter or the space is down.
+    let after = LIST_KEYS_LOOKS - LIST_SETTLE_LOOKS;
+    assert!(
+        !list_waits_for_the_keys(false, false, after),
+        "keys up: the list now"
+    );
+    assert!(
+        list_waits_for_the_keys(true, false, after),
+        "Enter down: wait"
+    );
+    assert!(
+        list_waits_for_the_keys(false, true, after),
+        "the space down: wait"
+    );
+
+    // The looks spent: the list opens all the same.
+    assert!(
+        !list_waits_for_the_keys(true, true, 0),
+        "no look left: the list now"
+    );
+}
+
 // -----------------------------------------------------------------------------------------
 // The parse of 1.9.0, frozen
 // -----------------------------------------------------------------------------------------
