@@ -1768,6 +1768,62 @@ fn note_restore_skipped() {
     );
 }
 
+/// The journal names of one press of the selection path — **stage E125, task T-125-4** (ТЗ Э125
+/// п. 6: «перевод выделения — одной строкой на нажатие: копия (дошла / нет, мс), вставка, возврат
+/// буфера, итог»). Constants, so that the dictionary test of SEC-07 can find each of them in
+/// [`crate::diag`] and none of them can be built out of anything the press carried.
+pub const PRESS_CONVERTED_RESTORED: &str = "press: copied, pasted, clipboard restored";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_CONVERTED_RESTORE_SKIPPED: &str = "press: copied, pasted, restore skipped";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_CONVERTED_RESTORE_FAILED: &str = "press: copied, pasted, restore failed";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_NO_SELECTION: &str = "press: no copy came, no selection";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_CLIPBOARD: &str = "press: refused, clipboard or chord";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_NO_TEXT: &str = "press: refused, copy holds no text";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_NO_DIRECTION: &str = "press: refused, no direction";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_NO_PLAN: &str = "press: refused, no plan";
+
+/// The name of the line of one press: the outcome of [`run`] and what step 8 did with the
+/// snapshot, read off the two restore counters before and after the press.
+pub const fn press_name(outcome: Outcome, skips_moved: bool, failures_moved: bool) -> &'static str {
+    match outcome {
+        Outcome::Converted { .. } if failures_moved => PRESS_CONVERTED_RESTORE_FAILED,
+        Outcome::Converted { .. } if skips_moved => PRESS_CONVERTED_RESTORE_SKIPPED,
+        Outcome::Converted { .. } => PRESS_CONVERTED_RESTORED,
+        Outcome::NoSelection => PRESS_NO_SELECTION,
+        Outcome::Refused(Refusal::Clipboard) => PRESS_REFUSED_CLIPBOARD,
+        Outcome::Refused(Refusal::NoText) => PRESS_REFUSED_NO_TEXT,
+        Outcome::Refused(Refusal::NoDirection) => PRESS_REFUSED_NO_DIRECTION,
+        Outcome::Refused(Refusal::NoPlan) => PRESS_REFUSED_NO_PLAN,
+    }
+}
+
+/// One line of the journal per press — stage E125. `copy_wait` is when step 3 began and ended
+/// waiting for the answer to `Ctrl+C` (the change, or the timeout); the line carries the
+/// milliseconds between and nothing of the selection — not its length, not a character (SEC-07).
+/// UI thread, after the press and its step 8. The two moments are read off the clock by step 3
+/// itself ([Machine]), so the number is a duration and cannot be anything else.
+fn note_press(
+    outcome: Outcome,
+    restores_before: (u32, u32),
+    copy_wait: Option<(std::time::Instant, std::time::Instant)>,
+) {
+    let skips_moved = RESTORE_SKIPS.load(Ordering::Relaxed) != restores_before.0;
+    let failures_moved = RESTORE_FAILURES.load(Ordering::Relaxed) != restores_before.1;
+    let millis = copy_wait.map_or(crate::diag::Millis::NONE, |(began, ended)| {
+        crate::diag::Millis::between(began, ended)
+    });
+    crate::diag::record_ms(
+        crate::diag::Operation::from_name(press_name(outcome, skips_moved, failures_moved)),
+        crate::diag::OsCode::NONE,
+        millis,
+    );
+}
 /// ⭐ **Task Т-22-6.** Whether a restore emptied the clipboard and put nothing back.
 ///
 /// `placed` is [`Restored::placed`], `captured` is how many entries the snapshot held. A pure
@@ -4160,6 +4216,9 @@ struct Machine {
     restore_delay: Duration,
     /// Step 3 of FR-61, out of section 7.
     timeout: Duration,
+    /// When step 3 began and ended waiting for the answer to `Ctrl+C` — stage E125, the line of
+    /// the press.
+    copy_wait: Option<(std::time::Instant, std::time::Instant)>,
 }
 
 impl Path for Machine {
@@ -4183,7 +4242,12 @@ impl Path for Machine {
     }
 
     fn wait(&mut self, baseline: u32) -> Wait {
-        wait_for_change(baseline, self.timeout)
+        let began = std::time::Instant::now();
+        let wait = wait_for_change(baseline, self.timeout);
+        if !matches!(wait, Wait::WrongThread) {
+            self.copy_wait = Some((began, std::time::Instant::now()));
+        }
+        wait
     }
 
     fn sequence(&mut self) -> u32 {
@@ -4706,9 +4770,15 @@ pub fn handle_selection_message(hwnd: HWND, message: u32) -> Option<Outcome> {
         delay_ms: plan.delay_ms,
         restore_delay: plan.restore_delay,
         timeout: plan.timeout,
+        copy_wait: None,
     };
 
+    let restores_before = (
+        RESTORE_SKIPS.load(Ordering::Relaxed),
+        RESTORE_FAILURES.load(Ordering::Relaxed),
+    );
     let outcome = run(&mut machine, &plan);
+    note_press(outcome, restores_before, machine.copy_wait);
 
     match outcome {
         Outcome::Converted { .. } => CONVERSIONS.fetch_add(1, Ordering::Relaxed),

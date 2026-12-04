@@ -5634,6 +5634,13 @@ pub mod report {
         )
     }
 
+    /// The build number of Windows (`CurrentBuild`) — the start line of the journal on the disk,
+    /// stage E125. Empty when the key will not open.
+    pub fn windows_build_number() -> String {
+        let [_, _, build] = current_version();
+        build
+    }
+
     /// Whether this is Windows 11 — by the build number, as [`eleven`] tells it (Z11 of AUDIT-180:
     /// the hint of the flag names the page of Settings of the Windows it stands on). Windows 10
     /// when the key will not open.

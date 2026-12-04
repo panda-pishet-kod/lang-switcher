@@ -666,15 +666,32 @@ impl Default for Feedback {
 
 /// Section `[diagnostics]` of section 7.
 ///
-/// The default of section 7 — logging off — coincides with the default of the field type,
-/// so the derive is the whole implementation.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The default of section 7 — logging off — is [`LOG_ENABLED_BY_DEFAULT`], read by both the
+/// default of the struct and the default of a file that has no such key (stage E125).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostics {
-    /// Whether the diagnostic log is written to a file. Default `false`.
+    /// Whether the diagnostic journal is kept on the disk (since 2.0.0; before, a file at exit).
     ///
     /// SEC-07 constrains what the log may contain; it does not belong to this module.
-    #[serde(default)]
+    #[serde(default = "log_enabled_by_default")]
     pub log_enabled: bool,
+}
+
+/// **«Вести журнал» by default — the one value to change** (stage E125, ТЗ Э125 п. 7). Off until the
+/// owner's word on the price measured in п. 5а (решение 208.264 (2)); switching the journal on for
+/// everybody is this line and nothing else.
+pub const LOG_ENABLED_BY_DEFAULT: bool = false;
+
+const fn log_enabled_by_default() -> bool {
+    LOG_ENABLED_BY_DEFAULT
+}
+
+impl Default for Diagnostics {
+    fn default() -> Self {
+        Self {
+            log_enabled: LOG_ENABLED_BY_DEFAULT,
+        }
+    }
 }
 
 /// Section `[letters]` of section 7 — **FR-101 and FR-102**, вопрос 101, task Т-32-1.
