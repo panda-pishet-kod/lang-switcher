@@ -125,17 +125,72 @@ pub enum ReplacementMethod {
     Selection,
 }
 
+/// What the tray icon shows — `general.tray_icon` of section 7, the choice «Значок в трее:
+/// Обычный | Флаг | Буквы» of FR-92 (task T-128-1, решения 208.262 (5), 208.263 (4), (5)). It took
+/// the place of the check box «Флаг раскладки в трее» of 1.9.0: the flag and the letters are one
+/// choice, so the two cannot be on at once by construction.
+///
+/// ⚠ **Not a closed set in the sense of section 7.** A word this build does not know does not fail
+/// the read: the icon is then what `tray_flag`, the key of 1.9.0, says — so a later build may add a
+/// word under the same `schema_version` without a quarantine on the way back (the cost of a closed
+/// set, решение 94.1). The words are [`TrayIcon::as_config_str`]'s.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum TrayIcon {
+    /// The icon of the program, FR-90 — the default, and what `tray_flag = false` of 1.9.0 means.
+    #[default]
+    Plain,
+    /// The flag of the country of the layout in force, FR-90б — what `tray_flag = true` of 1.9.0
+    /// means; a layout of a country without a flag shows the letters (module `flags`).
+    Flag,
+    /// The letters of the language of the layout in force on a plate, for every layout — task
+    /// T-128-2, решение 208.263 (4): the dotted letters module `flags` draws.
+    Letters,
+}
+
+impl TrayIcon {
+    /// The three in the order of the choice of FR-92.
+    pub const ALL: [Self; 3] = [Self::Plain, Self::Flag, Self::Letters];
+
+    /// The word of the file.
+    pub fn as_config_str(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Flag => "flag",
+            Self::Letters => "letters",
+        }
+    }
+
+    /// The value of a word of the file, in any case and with the blanks around ignored; `None` for
+    /// a word this build does not know.
+    pub fn from_config_str(word: &str) -> Option<Self> {
+        let word = word.trim();
+
+        Self::ALL
+            .into_iter()
+            .find(|icon| icon.as_config_str().eq_ignore_ascii_case(word))
+    }
+
+    /// Whether the icon follows the layout in force — the flag or the letters. Only then the
+    /// program re-reads the layout on a switch and holds the subscription to the list closing
+    /// (FR-90б); [`TrayIcon::Plain`] is the program of 1.9.0 with the flag off.
+    pub fn follows_layout(self) -> bool {
+        self != Self::Plain
+    }
+}
+
 /// Section `[general]` of section 7.
+///
+/// ⚠ **Read and written through [`GeneralFile`]** — task T-128-1: the choice of the tray icon is one
+/// value here and two keys in the file, `tray_flag` of 1.9.0 and `tray_icon`, so that a build of
+/// 1.9.0 reading a file of this one shows the flag exactly when the flag is chosen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "GeneralFile", into = "GeneralFile")]
 pub struct General {
     /// Whether correction is armed at all. Default `true`.
-    #[serde(default = "default_true")]
     pub enabled: bool,
     /// Whether the program starts with the session. Default `true`.
-    #[serde(default = "default_true")]
     pub autostart: bool,
     /// Interface language. Default `ru`.
-    #[serde(default)]
     pub language: Language,
     /// Theme of everything visible, `general.theme` of section 7 — **FR-92а**. Default
     /// [`ThemeSetting::System`].
@@ -149,21 +204,20 @@ pub struct General {
     /// fails the read loudly, while an unknown theme word reads as `system` — that is not
     /// an inconsistency of this module but the letter of FR-92а, built into
     /// `from_config_str` itself.
-    #[serde(
-        default = "default_theme",
-        serialize_with = "theme_to_toml",
-        deserialize_with = "theme_from_toml"
-    )]
     pub theme: ThemeSetting,
-    /// The flag of the layout on the tray icon — task T-119-2, решения 208.88, 208.89, the check
-    /// box «Флаг раскладки в трее» of FR-92. Default `false`, and **off means 1.6.1 to the
-    /// letter**: no flag, no new subscription, hook or thread (the guard is in `tests\tray.rs`).
+    /// What the tray icon shows — the choice «Значок в трее» of FR-92, task T-128-1. Default
+    /// [`TrayIcon::Plain`], and **plain means 1.9.0 with the flag off to the letter**: no flag, no
+    /// new subscription, hook or thread at rest (the guard is in `tests\tray.rs`).
+    ///
+    /// In the file — two keys ([`GeneralFile`]): `tray_flag`, the check box of 1.9.0, is `true`
+    /// exactly when this is [`TrayIcon::Flag`], and `tray_icon` carries the word. A file of 1.9.0
+    /// has no `tray_icon` and reads by `tray_flag`: `true` is the flag, `false` the plain icon.
     ///
     /// ⚠ `schema_version` does not move for it — the reasoning of `idle_timeout_s` in section 7:
-    /// there is no `deny_unknown_fields` here, so an older build reads the file past the key, and
-    /// its save drops it, which is the default and a build that has no flag anyway.
-    #[serde(default)]
-    pub tray_flag: bool,
+    /// there is no `deny_unknown_fields` here, so 1.9.0 reads the file past `tray_icon` and shows
+    /// the flag by `tray_flag`; its save drops `tray_icon`, so the letters chosen here come back
+    /// as the plain icon after a way back to 1.9.0 and a save there — a build that has no letters.
+    pub tray_icon: TrayIcon,
 }
 
 impl Default for General {
@@ -173,7 +227,69 @@ impl Default for General {
             autostart: true,
             language: Language::Ru,
             theme: ThemeSetting::System,
-            tray_flag: false,
+            tray_icon: TrayIcon::Plain,
+        }
+    }
+}
+
+/// [`General`] as the file has it — task T-128-1. The keys of 1.9.0 field for field, and one more:
+/// `tray_icon`, the word of the choice of the tray icon.
+#[derive(Serialize, Deserialize)]
+struct GeneralFile {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default = "default_true")]
+    autostart: bool,
+    #[serde(default)]
+    language: Language,
+    #[serde(
+        default = "default_theme",
+        serialize_with = "theme_to_toml",
+        deserialize_with = "theme_from_toml"
+    )]
+    theme: ThemeSetting,
+    /// The check box of 1.9.0: written `true` exactly for [`TrayIcon::Flag`].
+    #[serde(default)]
+    tray_flag: bool,
+    /// The word of [`TrayIcon`]; absent in a file of 1.9.0, always written by this build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tray_icon: Option<String>,
+}
+
+impl From<GeneralFile> for General {
+    fn from(file: GeneralFile) -> Self {
+        // The word, when this build knows it; else — a file of 1.9.0, or a word of a later build —
+        // the check box of 1.9.0.
+        let by_the_check_box = if file.tray_flag {
+            TrayIcon::Flag
+        } else {
+            TrayIcon::Plain
+        };
+        let tray_icon = file
+            .tray_icon
+            .as_deref()
+            .and_then(TrayIcon::from_config_str)
+            .unwrap_or(by_the_check_box);
+
+        Self {
+            enabled: file.enabled,
+            autostart: file.autostart,
+            language: file.language,
+            theme: file.theme,
+            tray_icon,
+        }
+    }
+}
+
+impl From<General> for GeneralFile {
+    fn from(general: General) -> Self {
+        Self {
+            enabled: general.enabled,
+            autostart: general.autostart,
+            language: general.language,
+            theme: general.theme,
+            tray_flag: general.tray_icon == TrayIcon::Flag,
+            tray_icon: Some(general.tray_icon.as_config_str().to_owned()),
         }
     }
 }

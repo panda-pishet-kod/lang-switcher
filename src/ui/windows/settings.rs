@@ -364,7 +364,7 @@ impl Settings {
                 label: self.line(IDS_TRAY_FLAG),
                 // What the flag is, under its label (Н4, the mock-up of the window).
                 hint: Some(self.line(IDS_TRAY_FLAG_HINT)),
-                on: self.config.general.tray_flag,
+                on: self.config.general.tray_icon == crate::settings::TrayIcon::Flag,
                 // The setting came with 1.7.0 (T-119-2); the badge «новое» stays while the
                 // window is the window of 1.8.0 (T-120-20, passport §6).
                 badge: Some(self.line(IDS_NEW_BADGE)),
@@ -1336,7 +1336,13 @@ impl Content for Settings {
                 Id::Autostart => config.general.autostart = on,
                 Id::Sound => config.feedback.sound = on,
                 Id::Selection => config.selection.enabled = on,
-                Id::TrayFlag => config.general.tray_flag = on,
+                Id::TrayFlag => {
+                    config.general.tray_icon = if on {
+                        crate::settings::TrayIcon::Flag
+                    } else {
+                        crate::settings::TrayIcon::Plain
+                    }
+                }
                 Id::Updates => config.letters.release_window = on,
                 Id::Log => config.diagnostics.log_enabled = on,
                 _ => {}

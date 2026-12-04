@@ -596,8 +596,8 @@ pub struct Tray {
     /// Whether [`Tray::shut_down`] has already run. The cleanup of FR-83 is reached from two
     /// directions and has to do its work exactly once.
     finished: bool,
-    /// The flag of FR-90б while `general.tray_flag` is on — task T-119-2. `None` with the flag
-    /// off: nothing of the flag exists then.
+    /// The flag of FR-90б — or the letters (T-128-2) — while `general.tray_icon` follows the
+    /// layout, task T-119-2. `None` with the plain icon: nothing of the flag exists then.
     flag: Option<FlagState>,
     /// The subscription to the list of layouts closing (task T-119-4), held only while the flag is
     /// on — [crate::flags::ListWatch].
@@ -783,9 +783,11 @@ impl Tray {
         Ok(tray)
     }
 
-    /// Whether the icon is the flag of the layout — `general.tray_flag`, FR-90б, task T-119-2.
+    /// Whether the icon follows the layout — the flag or the letters of `general.tray_icon`,
+    /// FR-90б, tasks T-119-2 and T-128-1. Everything the flag of 1.9.0 did by the layout (the
+    /// re-reading, the subscription, the tooltip) the letters do too; only the drawing differs.
     pub fn flag_on(&self) -> bool {
-        self.config.general.tray_flag
+        self.config.general.tray_icon.follows_layout()
     }
 
     /// Publishes the setting to the threads that tell the flag of a change and holds the
@@ -814,6 +816,18 @@ impl Tray {
     /// The layout the flag shows, while it is on — for `tests\tray.rs` and the tooltip.
     pub fn flag_layout(&self) -> Option<LayoutId> {
         self.flag.as_ref().map(|flag| flag.layout)
+    }
+
+    /// What the icon was last drawn as while it follows the layout — the flag or the plate of
+    /// letters — for `tests\tray.rs` (task T-128-1, the guard of the stage: the icon of a file of
+    /// 1.9.0 is the icon 1.9.0 drew). `None` with the plain icon.
+    pub fn shown_face(&self) -> Option<crate::flags::Face> {
+        self.flag
+            .as_ref()
+            .filter(|_| self.flag_on())?
+            .drawn
+            .as_ref()
+            .map(|(face, _)| face.clone())
     }
 
     /// The handle the record carries now: the flag while it is on and drawn, the icon of FR-90
@@ -3555,7 +3569,7 @@ fn apply_settings(config: &Config) {
     // Task T-119-5: the flag was just turned on — once per turning on, and only while it stands
     // under ^, its hint comes up by the notification area.
     if !flag_was_on
-        && config.general.tray_flag
+        && config.general.tray_icon.follows_layout()
         && let Some(hwnd) = with_tray(|tray| tray.hwnd)
     {
         crate::corner::show_flag_hint(hwnd, TRAY_ICON_ID);

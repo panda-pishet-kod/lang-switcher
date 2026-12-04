@@ -693,7 +693,14 @@ language  = "ru"              # ru | en | uk | de | fr | es | pt | it | pl | cs 
                               # по-прежнему даёт "ru".
 theme     = "system"          # system | light | dark
 tray_flag = false             # с 1.8.0 (T-119-2): значок в трее — флаг раскладки (FR-90б);
-                              # schema_version не поднималась — довод idle_timeout_s ниже
+                              # schema_version не поднималась — довод idle_timeout_s ниже.
+                              # С 2.0.0 пишется true ровно при tray_icon = "flag" — для 1.9.0
+tray_icon = "plain"           # с 2.0.0 (T-128-1, 208.262 (5)): plain | flag | letters — выбор
+                              # «Значок в трее» (FR-90б). Нет ключа (файл 1.9.0) или слово не
+                              # из набора — читается по tray_flag: true — flag, false — plain.
+                              # Не закрытый набор: незнакомое слово не отказ. schema_version не
+                              # поднималась: 1.9.0 читает файл без отказа и видит флаг по
+                              # tray_flag; его запись теряет tray_icon — letters станет plain
 
 [hotkey]
 key       = "Pause"           # имя виртуальной клавиши

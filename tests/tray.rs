@@ -33,7 +33,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use lang_switcher::buffer::{self, Recorder, Stroke};
 use lang_switcher::diag;
 use lang_switcher::hook::{self, Edge, KeyEvent};
-use lang_switcher::settings::{self, CONFIG_FILE_NAME, DialogSession, Language};
+use lang_switcher::settings::{self, CONFIG_FILE_NAME, DialogSession, Language, TrayIcon};
 // Task T-14-3: the drawing library the menu paints with moved out of `settings` into its
 // owner, `theme` (§6.2) — the whole point being that the tray no longer goes to the
 // configuration module for pixels.
@@ -6507,7 +6507,7 @@ fn the_flag_is_the_icon_only_while_the_check_box_is_on() {
     );
 
     let mut on = tray.config().clone();
-    on.general.tray_flag = true;
+    on.general.tray_icon = TrayIcon::Flag;
     tray.replace_config(on);
     tray.show_flag_of(Some(english));
 
@@ -6533,7 +6533,7 @@ fn the_flag_is_the_icon_only_while_the_check_box_is_on() {
     );
 
     let mut off = tray.config().clone();
-    off.general.tray_flag = false;
+    off.general.tray_icon = TrayIcon::Plain;
     tray.replace_config(off);
 
     assert_eq!(
@@ -6565,6 +6565,76 @@ fn the_tooltip_of_the_flag_names_the_layout_and_then_the_program() {
     );
 }
 
+/// **Task T-128-1, the guard of stage E128 — after the update the icon is the icon 1.9.0 showed.**
+/// The file of 1.9.0 — the check box `tray_flag` and no `tray_icon` — read by the tray itself, the
+/// road of an update: `true` is the flag of the layout, the very face 1.9.0 drew for it
+/// (`flags::face_of`); `false` is the icon of FR-90, with nothing of the flag in memory and no
+/// subscription to the list.
+///
+/// Red before (on `df30cf3`): `Tray::shown_face` and `TrayIcon` do not exist, the test does not
+/// build; what it catches is shown by the experiments of the report (`ITOG-E128.md`).
+#[test]
+fn after_the_update_a_file_of_1_9_0_shows_the_icon_1_9_0_showed() {
+    use lang_switcher::flags::{self, Face};
+    use lang_switcher::layouts::LayoutId;
+
+    let _flag = flag_tests();
+    let english = LayoutId::from_raw(0x0409_0409);
+
+    for on in [true, false] {
+        let window = TestWindow::new();
+        let home = TestDir::new(if on {
+            "e128-guard-flag"
+        } else {
+            "e128-guard-plain"
+        });
+        // The file 1.9.0 writes, key for key — its schema is 10.
+        let original = format!(
+            "schema_version = 10\n\
+             \n\
+             [general]\n\
+             enabled = true\n\
+             autostart = false\n\
+             language = \"ru\"\n\
+             theme = \"system\"\n\
+             tray_flag = {on}\n"
+        );
+        fs::write(home.config(), &original).expect("the file of 1.9.0 must be writable");
+
+        let mut tray = install(&window, &home);
+        let plain = tray.shown_icon();
+        tray.show_flag_of(Some(english));
+
+        if on {
+            assert_eq!(tray.config().general.tray_icon, TrayIcon::Flag);
+            assert!(tray.flag_on(), "the check box of 1.9.0 on is the flag");
+            assert_eq!(
+                tray.shown_face(),
+                Some(flags::face_of(english)),
+                "the face 1.9.0 drew for the layout"
+            );
+            assert!(
+                matches!(tray.shown_face(), Some(Face::Flag(_))),
+                "a flag, not the letters"
+            );
+            assert_ne!(tray.shown_icon(), plain, "and the record carries it");
+        } else {
+            assert_eq!(tray.config().general.tray_icon, TrayIcon::Plain);
+            assert!(!tray.flag_on(), "the check box off is the plain icon");
+            assert_eq!(tray.flag_layout(), None, "nothing of the flag exists");
+            assert_eq!(tray.shown_face(), None);
+            assert_eq!(tray.shown_icon(), plain, "the icon of FR-90");
+            assert!(!tray.watches_the_list(), "and no subscription at rest");
+        }
+
+        assert_eq!(
+            fs::read_to_string(home.config()).expect("the file must still be readable"),
+            original,
+            "an update that only reads the file leaves it as 1.9.0 wrote it"
+        );
+    }
+}
+
 /// **Task T-119-4 — the subscription to the list of layouts and the switch of the posts live
 /// exactly while the check box is on.** Off by default: `flags::is_on` says no and no subscription
 /// is held; on: both; off again: neither.
@@ -6590,7 +6660,7 @@ fn the_watch_of_the_flag_lives_exactly_while_the_check_box_is_on() {
     assert!(!tray.watches_the_list(), "off: no subscription");
 
     let mut on = tray.config().clone();
-    on.general.tray_flag = true;
+    on.general.tray_icon = TrayIcon::Flag;
     tray.replace_config(on);
 
     assert!(
@@ -6603,7 +6673,7 @@ fn the_watch_of_the_flag_lives_exactly_while_the_check_box_is_on() {
     );
 
     let mut off = tray.config().clone();
-    off.general.tray_flag = false;
+    off.general.tray_icon = TrayIcon::Plain;
     tray.replace_config(off);
 
     assert!(!lang_switcher::flags::is_on(), "off again");
@@ -6632,7 +6702,7 @@ fn a_click_on_the_flag_opens_the_list_and_the_right_click_the_menu() {
     );
 
     let mut on = tray.config().clone();
-    on.general.tray_flag = true;
+    on.general.tray_icon = TrayIcon::Flag;
     tray.replace_config(on);
 
     let reaction = tray.handle_message(WM_APP + 2, at, left);
@@ -6648,7 +6718,7 @@ fn a_click_on_the_flag_opens_the_list_and_the_right_click_the_menu() {
     );
 
     let mut off = tray.config().clone();
-    off.general.tray_flag = false;
+    off.general.tray_icon = TrayIcon::Plain;
     tray.replace_config(off);
 }
 
@@ -6889,11 +6959,11 @@ mod window_of_the_settings {
         let _flag = flag_tests();
         goes_in_force(
             "t20-flag",
-            |config| config.general.tray_flag = true,
+            |config| config.general.tray_icon = TrayIcon::Flag,
             |window, _| {
                 window.event(Event::Toggled(Id::TrayFlag, false));
             },
-            |config| config.general.tray_flag,
+            |config| config.general.tray_icon == TrayIcon::Flag,
             || live(Tray::flag_on),
         );
     }
