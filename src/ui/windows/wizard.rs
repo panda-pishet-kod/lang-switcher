@@ -578,6 +578,17 @@ impl Content for Page {
     fn theme(&self) -> ThemeSetting {
         self.theme
     }
+
+    /// ⭐ **Stage E126 (решения 208.262 (8), 208.263 (2), обращение PKMF5W1G п. 5).** Tab: the
+    /// elements of the step top to bottom, «Назад», «Далее» (or «Отправить»), «Отмена» last; the
+    /// buttons stay where they stand — «Отмена» at its own edge (passport §6).
+    fn focus_order(&self, mut order: Vec<Id>) -> Vec<Id> {
+        if let Some(at) = order.iter().position(|id| *id == Id::Cancel) {
+            let cancel = order.remove(at);
+            order.push(cancel);
+        }
+        order
+    }
 }
 
 /// The eight pages as the instrument of fitting and the pictures see them —
@@ -705,6 +716,10 @@ impl Content for Product {
 
     fn timer(&self) -> Option<u32> {
         self.page.wizard.timer()
+    }
+
+    fn focus_order(&self, order: Vec<Id>) -> Vec<Id> {
+        self.page.focus_order(order)
     }
 }
 

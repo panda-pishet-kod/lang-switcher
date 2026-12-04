@@ -145,6 +145,12 @@ pub trait Content {
     fn escape(&self) -> Option<Self::Id> {
         None
     }
+    /// The ring of Tab out of the order of the description, the unavailable already left out — ⭐
+    /// stage E126: an element may stand in the ring elsewhere than on the screen (the wizard: «Отмена»
+    /// last, решение 208.263 (2)). The default is the order of the description.
+    fn focus_order(&self, order: Vec<Self::Id>) -> Vec<Self::Id> {
+        order
+    }
     /// The period of the window's tick, ms (T-120-25): while the window is open, shown and not
     /// minimised, and Windows moves what it shows, the content gets `Event::Tick` this often —
     /// a live example. None — no tick, the rule of «в покое — ноль».
@@ -2369,16 +2375,18 @@ impl<C: Content> Host<C> {
     }
 
     /// The identifiers Tab goes through: the description's order, the unavailable left out, and
-    /// a field of a key out of its capture (it only shows the key, T-120-20).
+    /// a field of a key out of its capture (it only shows the key, T-120-20) — as the content
+    /// orders them (`Content::focus_order`, stage E126).
     fn order(&self) -> Vec<C::Id> {
         let resting = self.resting_keys();
-        self.layout.as_ref().map_or_else(Vec::new, |layout| {
+        let order = self.layout.as_ref().map_or_else(Vec::new, |layout| {
             layout
                 .focus_order()
                 .into_iter()
                 .filter(|id| !self.window.disabled.contains(id) && !resting.contains(id))
                 .collect()
-        })
+        });
+        self.content.focus_order(order)
     }
 
     /// The fields of a key out of their capture.
