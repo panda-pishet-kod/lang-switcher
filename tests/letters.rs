@@ -5415,6 +5415,36 @@ fn how_to_use_opens_the_page_about_the_flag() {
     );
 }
 
+/// ⭐ **FR-105, stage E124 (208.259 п. 2): «Какие знаки заменяются» opens the page of the signs in the
+/// reader's language** — by the rule of the page of the flag: a language with pages of its own reads
+/// `/xx/langswitcher/docs/symbols/?lang=xx`, the others the side of решение 181.33; every address is one
+/// `letters::open_link` lets through. The page is the site's to make: nothing here asks it to answer.
+#[test]
+fn the_link_of_the_third_key_opens_the_page_of_the_signs() {
+    for language in Language::ALL {
+        let want = match THE_OWN_PAGES.iter().find(|(own, _)| *own == language) {
+            Some((_, code)) => {
+                format!(
+                    "https://panda-pishet-kod.dev/{code}/langswitcher/docs/symbols/?lang={code}"
+                )
+            }
+            None if THE_RUSSIAN_SIDE.contains(&language)
+                || THE_RUSSIAN_PAGES_TOO.contains(&language) =>
+            {
+                "https://panda-pishet-kod.dev/langswitcher/docs/symbols/?lang=ru".to_owned()
+            }
+            None => "https://panda-pishet-kod.dev/en/langswitcher/docs/symbols/?lang=en".to_owned(),
+        };
+        assert_eq!(links::symbols_url(language), want, "{language:?}");
+        assert!(
+            links::is_allowed(links::symbols_url(language)),
+            "{language:?}: the gate of open_link lets it through"
+        );
+    }
+    assert_eq!(links::symbols_url(Language::Ru), links::SYMBOLS_URL);
+    assert_eq!(links::symbols_url(Language::En), links::SYMBOLS_URL_EN);
+}
+
 /// ⭐ **Z17 (the stand of 208.207, решение 208.210): the knock of a letter does not stand over its
 /// letter.** On the stand the letter «Спасибо» opened by itself at the next quiet tick while its
 /// knock still stood in the corner and covered «Напомнить…» of the letter. Now the knock goes,

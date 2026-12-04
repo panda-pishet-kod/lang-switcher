@@ -3537,6 +3537,10 @@ pub struct Plan {
     /// Russian and English). A copy of the user's typing made by
     /// `buffer::Recorder::recent_keystrokes`, zeroed by the `Drop` of this plan (SEC-01, SEC-02).
     recent: Vec<Keystroke>,
+    /// ⭐ **A press of the third key, «Заменить знаки»** — FR-105, stage E124: step 5 is the rules of
+    /// [`crate::symbols`] and step 7 does not happen ([`Plan::for_symbols`]). The maps and the cycle
+    /// are not asked.
+    symbols: bool,
 }
 
 impl Drop for Plan {
@@ -3564,6 +3568,7 @@ impl Plan {
             restore_delay,
             delay_ms,
             recent: Vec::new(),
+            symbols: false,
         }
     }
 
@@ -3574,6 +3579,24 @@ impl Plan {
         crate::buffer::zero_slice(&mut self.recent);
         self.recent = recent;
         self
+    }
+}
+
+impl Plan {
+    /// ⭐ **The plan of a press of the third key** — FR-105, stage E124: the timings of steps 3 and 8
+    /// and the pace of FR-44, nothing of the layouts — no maps, no cycle, no short memory. Public for
+    /// `tests\selection.rs`, which drives the eight steps with it.
+    pub fn for_symbols(timeout: Duration, restore_delay: Duration, delay_ms: u32) -> Self {
+        let mut plan = Self::new(
+            Vec::new(),
+            Cycle::EMPTY,
+            LayoutId::default(),
+            timeout,
+            restore_delay,
+            delay_ms,
+        );
+        plan.symbols = true;
+        plan
     }
 }
 
@@ -3646,6 +3669,15 @@ fn take_pending() -> Option<Plan> {
 ///   «no selection», the press is handed back, and the parked buffer answers it as it answers
 ///   every press in a password field. FR-71 and the budget of the probe are untouched.
 pub(crate) fn plan_for_press() -> Option<Plan> {
+    // ⭐ FR-105: a press of the third key asks no cache and no cycle — [`wants_symbols_selection_path`].
+    if SYMBOLS_PRESS.get() {
+        return Some(Plan::for_symbols(
+            published_timeout(),
+            published_restore_delay(),
+            crate::inject::inter_event_delay_ms(),
+        ));
+    }
+
     let foreground = crate::switch::current();
 
     crate::app::with_recorder_wherever_it_is(|recorder| {
@@ -3680,6 +3712,7 @@ pub(crate) fn plan_for_press() -> Option<Plan> {
             restore_delay: published_restore_delay(),
             delay_ms: crate::inject::inter_event_delay_ms(),
             recent: recorder.recent_keystrokes(now),
+            symbols: false,
         })
     })
     .flatten()
@@ -3816,6 +3849,11 @@ pub enum Outcome {
     /// The path did not run, or ran and could not finish. The clipboard is the user's either
     /// way — see [`Session`].
     Refused(Refusal),
+    /// ⭐ **A press of the third key ended here** — FR-105, stage E124: `replaced` — the signs went in;
+    /// otherwise nothing was selected, nothing in the selection is a rule, or the clipboard refused,
+    /// and the text was not touched. Never handed back to the typing buffer: the press was made over
+    /// an empty one, and what is typed meanwhile is not this press's (finding С13).
+    SymbolsDone { replaced: bool },
 }
 
 impl Outcome {
@@ -3825,7 +3863,7 @@ impl Outcome {
     /// refusal means the selection path produced nothing, so the press must still do what it did
     /// before this task existed rather than be swallowed.
     pub const fn falls_back(self) -> bool {
-        !matches!(self, Self::Converted { .. })
+        !matches!(self, Self::Converted { .. } | Self::SymbolsDone { .. })
     }
 }
 
@@ -4081,6 +4119,24 @@ pub fn run<P: Path>(path: &mut P, plan: &Plan) -> Outcome {
         Ok(_) => return Outcome::Refused(Refusal::NoText),
         Err(_) => return Outcome::Refused(Refusal::Clipboard),
     };
+
+    // ⭐ **FR-105, stage E124 — the third key over a selection.** Steps 1 to 4 and 8 are the
+    // translation's own; step 5 is every rule of the replacement of signs in the text instead of the
+    // recoding, and step 7 does not happen — the layout is not this key's. No rule anywhere: the text
+    // is not touched (nothing is written, nothing pasted) and the press is a refusal.
+    if plan.symbols {
+        let Some(mut replaced) = crate::symbols::replace_all(&text) else {
+            return Outcome::SymbolsDone { replaced: false };
+        };
+
+        let written = session.path.write(&replaced).is_ok();
+        let pasted = written && chord_delivered(session.path.paste());
+
+        // SEC-01, SEC-02: the copy of the person's text goes back zeroed.
+        crate::buffer::zero_string(&mut replaced);
+
+        return Outcome::SymbolsDone { replaced: pasted };
+    }
 
     // ---- step 5 — the script, and the recoding ------------------------------------------
     let Some(source) = detect_source(&text, &plan.maps, plan.foreground) else {
@@ -4495,6 +4551,25 @@ pub fn wants_selection_path() -> bool {
     true
 }
 
+thread_local! {
+    /// ⭐ **The press being handed over is the third key's** — FR-105, stage E124: set by
+    /// [`wants_symbols_selection_path`] around the gate of [`wants_selection_path`] and read by
+    /// [`plan_for_press`], so the third key passes the very same gate — FR-65, the empty buffer, a
+    /// password field, a console or a remote viewer, our own window — and only its plan differs. On
+    /// the input thread, as every press.
+    static SYMBOLS_PRESS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// ⭐ **The third key over a selection** — FR-105, stage E124: [`wants_selection_path`], one body, with
+/// the plan of [`Plan::for_symbols`]. `true` — the press is the UI thread's now; it answers with
+/// [`Outcome::SymbolsDone`] and never hands it back.
+pub fn wants_symbols_selection_path() -> bool {
+    SYMBOLS_PRESS.set(true);
+    let taken = wants_selection_path();
+    SYMBOLS_PRESS.set(false);
+    taken
+}
+
 /// **The sixth reason of FR-60, decided from a class name — the note to §4.7, decision П-3.**
 ///
 /// `true` when a foreground window of class `class` is one of the consoles FR-42а names, which
@@ -4711,9 +4786,21 @@ pub fn handle_selection_message(hwnd: HWND, message: u32) -> Option<Outcome> {
     let outcome = run(&mut machine, &plan);
 
     match outcome {
-        Outcome::Converted { .. } => CONVERSIONS.fetch_add(1, Ordering::Relaxed),
+        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } => {
+            CONVERSIONS.fetch_add(1, Ordering::Relaxed)
+        }
         Outcome::NoSelection => NO_SELECTION.fetch_add(1, Ordering::Relaxed),
-        Outcome::Refused(_) => REFUSALS.fetch_add(1, Ordering::Relaxed),
+        Outcome::Refused(_) | Outcome::SymbolsDone { replaced: false } => {
+            REFUSALS.fetch_add(1, Ordering::Relaxed)
+        }
+    };
+
+    // ⭐ FR-105: a press of the third key ends here whatever happened — no selection and every
+    // refusal are «nothing replaced», never a hand-back ([`Outcome::SymbolsDone`]).
+    let outcome = match outcome {
+        Outcome::SymbolsDone { .. } => outcome,
+        _ if plan.symbols => Outcome::SymbolsDone { replaced: false },
+        _ => outcome,
     };
 
     Some(outcome)

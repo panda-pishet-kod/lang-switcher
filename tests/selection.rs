@@ -2220,6 +2220,10 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         // T-07-2: the branch of FR-60, and the message that carries the other half back.
         ("selection::wants_selection_path", 1),
         ("selection::WM_APP_BUFFER_PATH", 2),
+        // ⭐ FR-105, stage E124: the third key's branch through the same gate, and the tone the UI
+        // thread gives a press of it the selection path ended (`app::selection_press`).
+        ("selection::wants_symbols_selection_path", 1),
+        ("selection::Outcome", 2),
         // T-07-2: the far end of the handoff.
         ("selection::handle_selection_message", 1),
         // T-13-13: the two ceilings, read where the publication clamps.
@@ -2239,11 +2243,12 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         );
     }
 
-    // And nothing else of module `selection` reaches `app.rs`: ten lines, all named above.
+    // And nothing else of module `selection` reaches `app.rs`: thirteen lines (ten before stage
+    // E124), all named above.
     let everything = code_lines_with(&source, "selection::");
     assert_eq!(
         everything.len(),
-        10,
+        13,
         "nothing else of module selection reaches app.rs: {everything:?}"
     );
 }
@@ -5242,7 +5247,7 @@ struct NotTheText {
 ///
 /// **This table is the canon, and it is changed by name.** A new copy is a new row with the code
 /// that zeroes it; a copy that stops being made is a row taken out.
-const TEXT_COPIES: [TextCopy; 9] = [
+const TEXT_COPIES: [TextCopy; 10] = [
     TextCopy {
         name: "the block step 1 keeps of each format on the user's clipboard",
         function: "pub fn snapshot(owner: HWND)",
@@ -5297,10 +5302,23 @@ const TEXT_COPIES: [TextCopy; 9] = [
         made_by: "encode_utf16(text)",
         released: Release::ZeroedHere("buffer::zero_slice(&mut bytes)"),
     },
+    // ⭐ FR-105, stage E124: the selection with its signs, written by step 6 of the third key.
+    TextCopy {
+        name: "the text the third key writes, every rule of the selection replaced",
+        function: "pub fn run<P: Path>(",
+        made_by: "symbols::replace_all(&text)",
+        released: Release::ZeroedHere("buffer::zero_string(&mut replaced)"),
+    },
 ];
 
 /// Every other buffer the product half of the module makes, with the reason it holds no text.
-const NOT_THE_TEXT: [NotTheText; 13] = [
+const NOT_THE_TEXT: [NotTheText; 14] = [
+    // ⭐ FR-105, stage E124: the plan of the third key asks no layout.
+    NotTheText {
+        function: "pub fn for_symbols(",
+        made_by: "Vec::new()",
+        why: "the maps of the plan of the third key — empty: the rules of FR-105 ask no layout",
+    },
     NotTheText {
         function: "fn formats(&self)",
         made_by: "Vec::new()",
@@ -5388,7 +5406,13 @@ const BUFFER_MAKERS: [&str; 13] = [
 
 /// The module's own functions that hand back a bare buffer they made — needles of the same sweep,
 /// taken only as calls: `fn read_block(` declares one, and `.encode_utf16()` is a method of `str`.
-const HANDED_BACK: [&str; 3] = ["read_block(", "encode_utf16(", "string_from_units("];
+// FR-105, stage E124: `symbols::replace_all` hands back the selection with its signs, a copy of the text.
+const HANDED_BACK: [&str; 4] = [
+    "read_block(",
+    "encode_utf16(",
+    "string_from_units(",
+    "symbols::replace_all(",
+];
 
 /// The starts of a line that declares a function rather than makes anything.
 const DECLARATIONS: [&str; 4] = ["fn ", "pub fn ", "const fn ", "pub const fn "];
@@ -6071,4 +6095,58 @@ fn the_pair_ru_en_has_no_ligature_and_no_memory_to_take() {
     }
 
     assert_eq!(step_five("ghbdtn", convert::FALLBACK_US), "привет");
+}
+
+// -----------------------------------------------------------------------------------------
+// FR-105, stage E124 (task T-124-4) — the third key, «Заменить знаки», over a selection
+// -----------------------------------------------------------------------------------------
+
+/// The plan of a press of the third key on the bench.
+fn plan_of_the_signs() -> Plan {
+    Plan::for_symbols(Duration::from_millis(300), Duration::from_millis(200), 0)
+}
+
+/// **Every rule in the selection, pasted; the layout not switched; the clipboard owed back** — the
+/// steps 1–4, 6 and 8 of FR-61, step 5 the rules of FR-105, no step 7.
+#[test]
+fn the_third_key_replaces_every_rule_of_a_selection_and_switches_nothing() {
+    let mut bench = Bench::with_selection("(c) 2026, 1/2 -> 3/4");
+    let outcome = selection::run(&mut bench, &plan_of_the_signs());
+
+    assert_eq!(outcome, Outcome::SymbolsDone { replaced: true });
+    assert!(!outcome.falls_back(), "never handed back to the typing");
+    assert_eq!(bench.written.as_deref(), Some("© 2026, ½ → ¾"));
+    assert!(bench.ran(Step::Paste));
+    assert!(
+        !bench.ran(Step::Switch),
+        "the layout is not the third key's"
+    );
+    assert_eq!(bench.switched, None);
+    assert!(bench.ran(Step::RestoreClipboard), "step 8 as ever");
+}
+
+/// **A selection with no rule is not touched** — nothing written, nothing pasted, the clipboard
+/// owed back; the press is a refusal.
+#[test]
+fn a_selection_with_no_rule_is_not_touched() {
+    let mut bench = Bench::with_selection("nothing to replace here");
+    let outcome = selection::run(&mut bench, &plan_of_the_signs());
+
+    assert_eq!(outcome, Outcome::SymbolsDone { replaced: false });
+    assert!(!outcome.falls_back());
+    assert_eq!(bench.written, None);
+    assert!(!bench.ran(Step::Write) && !bench.ran(Step::Paste));
+    assert!(bench.ran(Step::RestoreClipboard));
+}
+
+/// **No selection: step 3 times out** — the eight steps say so as ever, and the handler of the UI
+/// thread ends the press of the third key there (`Outcome::SymbolsDone`), never handing it back.
+#[test]
+fn the_third_key_over_no_selection_times_out_as_ever() {
+    let outcome = selection::run(&mut Bench::without_selection(), &plan_of_the_signs());
+    assert_eq!(
+        outcome,
+        Outcome::NoSelection,
+        "no selection: the handler ends the press"
+    );
 }

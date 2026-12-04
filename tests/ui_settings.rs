@@ -42,7 +42,7 @@ fn with_product_strings() {
     settings::set_resource_module(HMODULE(std::ptr::without_provenance_mut(raw)));
 }
 
-/// Prints every state of the window — five sections and «Несколько раскладок» — × light and dark ×
+/// Prints every state of the window — six sections and «Несколько раскладок» — × light and dark ×
 /// ru, de, he (the mirror) and en × the window as it opens (900 × 540, 208.227), the largest one a
 /// person may stretch it to and the least one, 620 × 500, with a list of the layouts beside them.
 #[test]
@@ -83,6 +83,15 @@ fn print_the_pictures_of_the_window_of_the_settings() {
             .collect(),
         Err(_) => LANGUAGES.to_vec(),
     };
+    // FR-105, stage E124 (C3 of its TZ): the pictures at the scale of a screen too — `LANGSW_UI_SETTINGS_SCALE`
+    // (`1.25` — 125 %); the layout is the same in points, the pixels are the scale's. One by default.
+    let scale: f32 = std::env::var("LANGSW_UI_SETTINGS_SCALE")
+        .ok()
+        .and_then(|scale| scale.trim().parse().ok())
+        .unwrap_or(1.0);
+    // And only the states whose name starts with `LANGSW_UI_SETTINGS_STATES` (`settings Hotkey`).
+    let wanted =
+        std::env::var("LANGSW_UI_SETTINGS_STATES").unwrap_or_else(|_| "settings".to_owned());
     let mut lines = Vec::new();
     for language in languages {
         let rtl = language.is_rtl();
@@ -94,7 +103,7 @@ fn print_the_pictures_of_the_window_of_the_settings() {
         let text = Text::new(language.tag(), direction).expect("DirectWrite");
         for (state, window) in lang_switcher::ui::windows::catalogue(language)
             .into_iter()
-            .filter(|(name, _)| name.starts_with("settings"))
+            .filter(|(name, _)| name.starts_with(wanted.as_str()))
         {
             for theme in [Theme::Light, Theme::Dark] {
                 for (name, size) in sizes {
@@ -108,7 +117,7 @@ fn print_the_pictures_of_the_window_of_the_settings() {
                         text: &text,
                     };
                     let mut canvas =
-                        Canvas::in_memory(size.w, size.h, 1.0, Mode::Direct2D).expect("a canvas");
+                        Canvas::in_memory(size.w, size.h, scale, Mode::Direct2D).expect("a canvas");
                     canvas.frame_with(Some(&mut art), |painter| {
                         painter.clear(Color::Bg.get(theme));
                         for item in &layout.items {
@@ -121,9 +130,10 @@ fn print_the_pictures_of_the_window_of_the_settings() {
                         "light"
                     };
                     let file = folder.join(format!(
-                        "{}-{}-{shade}-{name}.png",
+                        "{}-{}-{shade}-{name}-{:.0}.png",
                         state.replace(' ', "-"),
-                        language.tag()
+                        language.tag(),
+                        scale * 100.0
                     ));
                     canvas.save_png(&file).expect("the picture is written");
                     lines.push(format!(
@@ -413,6 +423,7 @@ fn every_section_shows_its_subtitle_and_the_eyebrow_of_its_own() {
     let sections = [
         ("settings General", settings::IDS_SECTION_GENERAL_SUB),
         ("settings Hotkey", settings::IDS_SECTION_HOTKEY_SUB),
+        ("settings Extra", settings::IDS_SECTION_EXTRA_KEYS_SUB),
         ("settings Layouts", settings::IDS_SECTION_LAYOUTS_SUB),
         ("settings Exclusions", settings::IDS_SECTION_EXCLUSIONS_SUB),
         (
@@ -569,6 +580,83 @@ fn the_switches_of_the_settings_stand_in_groups_of_rows_with_their_hints() {
     assert!(
         diagnostics[at..].contains(&format!("hint: Some({})", quoted(settings::IDS_LOG_HINT))),
         "«Диагностика»: the hint of the journal"
+    );
+}
+
+/// ⭐ **Решение 208.263 (stage E124) — the third key stands in «Дополнительные клавиши», the section
+/// after «Горячие клавиши»**, and «Горячие клавиши» is the section of 1.9.0 again: one key or two, no
+/// group of the third in any state of its own. The new section opens with the switch of the third key;
+/// its warning takes the place of the group.
+#[test]
+fn the_third_key_stands_in_the_extra_keys_after_the_hotkeys() {
+    with_product_strings();
+    let states = window_of_settings::states(Language::Ru);
+    let body = |name: &str| {
+        let (_, window) = states
+            .iter()
+            .find(|(state, _)| state == name)
+            .unwrap_or_else(|| panic!("the window has the state {name}"));
+        format!("{:?}", window.body)
+    };
+    let third = ["ReplaceOn", "ReplaceKey", "ReplaceLink", "ReplaceWarnOn"];
+    // The words of 208.263.
+    for (id, ru, en) in [
+        (
+            settings::IDS_GROUP_EXTRA_KEYS,
+            "Дополнительные клавиши",
+            "Extra keys",
+        ),
+        (
+            settings::IDS_SECTION_EXTRA_KEYS_SUB,
+            "Замена знаков и смена регистра — по своим клавишам, по желанию",
+            "Symbol replacement and case change — on keys of your own, if you want them",
+        ),
+    ] {
+        assert_eq!(settings::text_in(Language::Ru, id), ru);
+        assert_eq!(settings::text_in(Language::En, id), en);
+    }
+
+    let hotkeys: Vec<_> = states
+        .iter()
+        .filter(|(name, _)| name.starts_with("settings Hotkey"))
+        .collect();
+    assert!(hotkeys.len() > 10, "the states of «Горячие клавиши»");
+    for (name, window) in hotkeys {
+        let shown = format!("{:?}", window.body);
+        for id in third {
+            assert!(
+                !shown.contains(&format!("id: {id}")),
+                "{name}: {id} stands in «Горячие клавиши»"
+            );
+        }
+    }
+
+    let extra = body("settings Extra");
+    let line = |id| format!("{:?}", settings::text_in(Language::Ru, id));
+    assert!(
+        extra.contains(&format!(
+            "{}, {}",
+            line(settings::IDS_GROUP_HOTKEY),
+            line(settings::IDS_GROUP_EXTRA_KEYS)
+        )),
+        "«Дополнительные клавиши» right after «Горячие клавиши» in the panel: {extra}"
+    );
+    assert!(
+        extra.contains("Group([Toggle { id: ReplaceOn"),
+        "«Дополнительные клавиши»: the switch of the third key in a group: {extra}"
+    );
+    assert!(
+        extra.contains("id: ReplaceLink"),
+        "«Дополнительные клавиши»: the link of the signs under the switch: {extra}"
+    );
+    assert!(
+        body("settings Extra replace").contains("id: ReplaceKeySet"),
+        "«Дополнительные клавиши»: the field and «Задать» while the third key is on"
+    );
+    let warning = body("settings Extra warning");
+    assert!(
+        warning.contains("id: ReplaceWarnOn") && !warning.contains("id: ReplaceOn"),
+        "«Дополнительные клавиши»: the warning takes the place of the group: {warning}"
     );
 }
 
@@ -732,7 +820,7 @@ fn the_groups_of_every_section_stand_a_block_apart() {
     with_product_strings();
     for language in [Language::Ru, Language::De] {
         let states = window_of_settings::states(language);
-        assert!(states.len() >= 5, "the five sections at the least");
+        assert!(states.len() >= 6, "the six sections at the least");
         for (name, window) in states {
             let Node::Column(body) = &window.body else {
                 panic!("{name}: the body is a column")

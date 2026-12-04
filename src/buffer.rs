@@ -866,6 +866,15 @@ pub(crate) fn zero_slice<T: Copy + Default>(slice: &mut [T]) {
     }
 }
 
+/// ⭐ **[`zero_slice`] over the bytes of a `String`** — FR-105, stage E124: the working copies of the
+/// replacement of signs are strings. Every byte becomes `0x00`: a run of NUL bytes is valid UTF-8, and
+/// the length does not change, so the string stays a string until it is dropped.
+pub(crate) fn zero_string(text: &mut String) {
+    // SAFETY: the bytes are overwritten with `0x00` and nothing else — valid UTF-8 — and the vector
+    // is neither grown nor shrunk, the argument of the `Drop` of `selection::ClipboardText`.
+    zero_slice(unsafe { text.as_mut_vec() }.as_mut_slice());
+}
+
 // ---------------------------------------------------------------------------------------
 // Modifier tracking
 // ---------------------------------------------------------------------------------------
@@ -1448,6 +1457,64 @@ impl core::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
+/// How many UTF-16 units of what was typed one undo of the replacement of signs keeps — FR-105:
+/// the longest combination is five characters, and a stroke puts at most a few units on the screen.
+pub const SYMBOL_UNDO_UNITS: usize = 64;
+
+/// ⭐ **What the third key replaced, for the press that puts it back** — FR-105, п. 3 of the TZ of
+/// E124: «повторное нажатие сразу после замены возвращает как было (как FR-33 у перевода)».
+///
+/// Fixed arrays and `Copy`, so that forgetting it is a store and never a free: the hook callback
+/// forgets it on the next key (NFR-03). Zeroed when forgotten (SEC-02) — [`Recorder::forget_symbol_undo`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SymbolUndo {
+    sign: [u16; 2],
+    sign_len: u8,
+    original: [u16; SYMBOL_UNDO_UNITS],
+    original_len: u8,
+}
+
+impl Default for SymbolUndo {
+    fn default() -> Self {
+        Self {
+            sign: [0; 2],
+            sign_len: 0,
+            original: [0; SYMBOL_UNDO_UNITS],
+            original_len: 0,
+        }
+    }
+}
+
+impl SymbolUndo {
+    /// The sign that stands on the screen now and what it replaced; `None` when either does not fit.
+    pub fn new(sign: &[u16], original: &[u16]) -> Option<Self> {
+        if sign.is_empty()
+            || sign.len() > 2
+            || original.is_empty()
+            || original.len() > SYMBOL_UNDO_UNITS
+        {
+            return None;
+        }
+
+        let mut undo = Self::default();
+        undo.sign[..sign.len()].copy_from_slice(sign);
+        undo.sign_len = sign.len() as u8;
+        undo.original[..original.len()].copy_from_slice(original);
+        undo.original_len = original.len() as u8;
+        Some(undo)
+    }
+
+    /// The sign the replacement put on the screen.
+    pub fn sign(&self) -> &[u16] {
+        &self.sign[..usize::from(self.sign_len)]
+    }
+
+    /// What stood there before it.
+    pub fn original(&self) -> &[u16] {
+        &self.original[..usize::from(self.original_len)]
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // The recorder
 // ---------------------------------------------------------------------------------------
@@ -1475,6 +1542,9 @@ pub struct Recorder {
     held: Held,
     /// A conversion has run and the next key ends the session — the last row of FR-10.
     converted: bool,
+    /// ⭐ **What the third key just replaced** — FR-105, stage E124 ([`SymbolUndo`]): the next press
+    /// of the third key puts it back. Forgotten by any key that goes down and by every flush.
+    symbol_undo: Option<SymbolUndo>,
     /// **The position counter of FR-32**: how many presses of the hotkey have been applied to
     /// the strokes the ring is holding right now.
     ///
@@ -1714,6 +1784,7 @@ impl Recorder {
             active_index: None,
             held: Held::default(),
             converted: false,
+            symbol_undo: None,
             cycle: 0,
             verify: None,
             stamp: None,
@@ -2047,6 +2118,33 @@ impl Recorder {
         self.converted
     }
 
+    /// ⭐ **Remembers what the third key just replaced** — FR-105. The caller has flushed the ring
+    /// first ([`Self::reset`]): the strokes no longer describe the screen.
+    pub fn set_symbol_undo(&mut self, undo: SymbolUndo) {
+        self.symbol_undo = Some(undo);
+    }
+
+    /// Whether the next press of the third key puts a replacement back.
+    pub fn has_symbol_undo(&self) -> bool {
+        self.symbol_undo.is_some()
+    }
+
+    /// The replacement to put back, taken: the copy is the caller's to zero (SEC-02).
+    pub fn take_symbol_undo(&mut self) -> Option<SymbolUndo> {
+        let undo = self.symbol_undo;
+        self.forget_symbol_undo();
+        undo
+    }
+
+    /// Forgets the replacement — the slot zeroed first (SEC-02), then empty. A store and no free:
+    /// it is called from the hook callback (NFR-03).
+    pub fn forget_symbol_undo(&mut self) {
+        if let Some(undo) = self.symbol_undo.as_mut() {
+            zero_slice(core::slice::from_mut(undo));
+            self.symbol_undo = None;
+        }
+    }
+
     /// The whole rule set of FR-10 and the recording of FR-04, for one keystroke.
     ///
     /// Called from [`crate::hook::classify`], which means: inside the hook callback, after
@@ -2124,6 +2222,10 @@ impl Recorder {
         if matches!(key.edge, Edge::Up) {
             return Recorded::Ignored;
         }
+
+        // ⭐ FR-105: a key that goes down — typed, a command, a boundary — ends «сразу после замены».
+        // The modifiers above do not: the double press of `Shift` may be the third key itself.
+        self.forget_symbol_undo();
 
         let mut mods = self.mods_now(key.flags);
 
@@ -2845,6 +2947,9 @@ impl Recorder {
         self.ring.clear();
         self.set_cycle(0);
 
+        // FR-105: every flush of the table of FR-10 ends the moment a replacement can be put back.
+        self.forget_symbol_undo();
+
         // **FR-14** — task Т-48-2, and it is here for the reason the counter of FR-34 is: every
         // rule of the FR-10 table that empties the ring arrives at this one function, so there
         // is no call site that can forget. A buffer with nothing in it has no edit behind it,
@@ -3418,6 +3523,12 @@ pub fn len() -> usize {
 /// Whether the buffer is empty, or absent.
 pub fn is_empty() -> bool {
     len() == 0
+}
+
+/// ⭐ Whether the next press of the third key puts a replacement back (FR-105). `false` when there
+/// is no buffer.
+pub fn has_symbol_undo() -> bool {
+    with(|recorder| recorder.has_symbol_undo()).unwrap_or(false)
 }
 
 #[cfg(test)]
