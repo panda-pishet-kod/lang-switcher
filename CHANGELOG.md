@@ -4,6 +4,15 @@ Every published version of Lang Switcher, newest first. The full text of each re
 SHA-256, what was measured and what was not — is on the [Releases](https://github.com/panda-pishet-kod/lang-switcher/releases)
 page. Dates are the days the releases were published (UTC).
 
+## 2.0.0 — не выпущено
+
+- The tray icon: «Tray icon: Standard | Flag | Letters» in «General» takes the place of the tick «Layout flag in
+  the tray». «Letters» shows two letters of the current layout's language (RU, EN) on a small plate, dark on a light
+  taskbar and light on a dark one — for every layout, with a flag or without. A file of 1.9.0 is read as it was: the
+  tick on is the flag, off the program's icon.
+- A left click on the tray icon opens the list of keyboard layouts of Windows whatever the icon, not only the flag;
+  the menu of the icon has «Layouts…» for the same list. Enter and Space on the icon still open the menu.
+
 ## 1.9.0 — 2026-11-27
 
 *The author's cards.*

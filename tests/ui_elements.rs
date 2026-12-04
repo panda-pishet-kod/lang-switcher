@@ -524,6 +524,7 @@ fn a_group_rings_its_current_element_alone() {
         index: 0,
         selected,
         label: "Светлая".to_owned(),
+        icon: None,
     };
     let row = |selected| Part::ListRow {
         selected,
@@ -568,6 +569,7 @@ fn the_hover_of_a_segment_keeps_its_track_whole_and_a_dark_button_shows_the_mous
             index: 0,
             selected: false,
             label: String::new(),
+            icon: None,
         };
         let image = parts_drawn(
             theme,

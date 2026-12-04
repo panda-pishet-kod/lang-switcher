@@ -151,7 +151,13 @@ pub struct Untranslated {
 /// }
 /// ```
 pub const UNTRANSLATED: &[Untranslated] = &[Untranslated {
-    ids: &["IDS_MENU_LAYOUTS"],
+    ids: &[
+        "IDS_TRAY_ICON_LABEL",
+        "IDS_TRAY_ICON_PLAIN",
+        "IDS_TRAY_ICON_FLAG",
+        "IDS_TRAY_ICON_LETTERS",
+        "IDS_MENU_LAYOUTS",
+    ],
     languages: &[],
     category: Some(Category::Wave),
     until: "волна перевода 2.0.0 (строки 3440…3453, Э128)",

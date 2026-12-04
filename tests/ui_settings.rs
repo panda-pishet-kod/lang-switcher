@@ -83,6 +83,17 @@ fn print_the_pictures_of_the_window_of_the_settings() {
             .collect(),
         Err(_) => LANGUAGES.to_vec(),
     };
+    // C3 of stage E128: the states whose names begin with `LANGSW_UI_SETTINGS_STATES` («settings
+    // General»), and the scales `LANGSW_UI_SETTINGS_SCALES` names («1,1.25»); else every state at 100 %.
+    let states = std::env::var("LANGSW_UI_SETTINGS_STATES").unwrap_or_else(|_| "settings".into());
+    let scales: Vec<f32> = std::env::var("LANGSW_UI_SETTINGS_SCALES").map_or_else(
+        |_| vec![1.0],
+        |list| {
+            list.split(',')
+                .filter_map(|scale| scale.trim().parse().ok())
+                .collect()
+        },
+    );
     let mut lines = Vec::new();
     for language in languages {
         let rtl = language.is_rtl();
@@ -94,47 +105,61 @@ fn print_the_pictures_of_the_window_of_the_settings() {
         let text = Text::new(language.tag(), direction).expect("DirectWrite");
         for (state, window) in lang_switcher::ui::windows::catalogue(language)
             .into_iter()
-            .filter(|(name, _)| name.starts_with("settings"))
+            .filter(|(name, _)| name.starts_with(&states))
         {
             for theme in [Theme::Light, Theme::Dark] {
                 for (name, size) in sizes {
-                    let k = fit::k_for(language.tag(), size.class);
-                    let layout = fit::emergency(&window, size, k, rtl, &text);
-                    let look = Look {
-                        theme,
-                        rtl,
-                        b: layout.b,
-                        h: size.h,
-                        text: &text,
-                    };
-                    let mut canvas =
-                        Canvas::in_memory(size.w, size.h, 1.0, Mode::Direct2D).expect("a canvas");
-                    canvas.frame_with(Some(&mut art), |painter| {
-                        painter.clear(Color::Bg.get(theme));
-                        for item in &layout.items {
-                            elements::draw(painter, &look, &item.part, item.rect, State::NORMAL);
-                        }
-                    });
-                    let shade = if theme == Theme::Dark {
-                        "dark"
-                    } else {
-                        "light"
-                    };
-                    let file = folder.join(format!(
-                        "{}-{}-{shade}-{name}.png",
-                        state.replace(' ', "-"),
-                        language.tag()
-                    ));
-                    canvas.save_png(&file).expect("the picture is written");
-                    lines.push(format!(
-                        "{state}|{}|{shade}|{name}|{:.0}x{:.0}|B {:.2}|k {:.3}|fits {}",
-                        language.tag(),
-                        size.w,
-                        size.h,
-                        layout.b,
-                        layout.k,
-                        layout.shortfall.fits()
-                    ));
+                    for scale in scales.iter().copied() {
+                        let k = fit::k_for(language.tag(), size.class);
+                        let layout = fit::emergency(&window, size, k, rtl, &text);
+                        let look = Look {
+                            theme,
+                            rtl,
+                            b: layout.b,
+                            h: size.h,
+                            text: &text,
+                        };
+                        let mut canvas = Canvas::in_memory(size.w, size.h, scale, Mode::Direct2D)
+                            .expect("a canvas");
+                        canvas.frame_with(Some(&mut art), |painter| {
+                            painter.clear(Color::Bg.get(theme));
+                            for item in &layout.items {
+                                elements::draw(
+                                    painter,
+                                    &look,
+                                    &item.part,
+                                    item.rect,
+                                    State::NORMAL,
+                                );
+                            }
+                        });
+                        let shade = if theme == Theme::Dark {
+                            "dark"
+                        } else {
+                            "light"
+                        };
+                        let percent = if scales.len() > 1 {
+                            format!("-{}", (scale * 100.0).round() as u32)
+                        } else {
+                            String::new()
+                        };
+                        let file = folder.join(format!(
+                            "{}-{}-{shade}-{name}{percent}.png",
+                            state.replace(' ', "-"),
+                            language.tag()
+                        ));
+                        canvas.save_png(&file).expect("the picture is written");
+                        lines.push(format!(
+                            "{state}|{}|{shade}|{name}|{:.0}x{:.0}|B {:.2}|k {:.3}|fits {}|short {:.1}",
+                            language.tag(),
+                            size.w,
+                            size.h,
+                            layout.b,
+                            layout.k,
+                            layout.shortfall.fits(),
+                            layout.shortfall.h
+                        ));
+                    }
                 }
             }
         }
@@ -545,21 +570,22 @@ fn the_switches_of_the_settings_stand_in_groups_of_rows_with_their_hints() {
         .find("id: Language")
         .expect("«Общие»: the choice of the language under the group");
     let rows = &general[group..end];
-    for id in [
-        "id: Autostart",
-        "id: Sound",
-        "id: Selection",
-        "id: TrayFlag",
-        "id: Updates",
-    ] {
+    for id in ["id: Autostart", "id: Sound", "id: Selection", "id: Updates"] {
         assert!(rows.contains(id), "«Общие»: {id} in the group: {rows}");
     }
+    // T-128-3: the check box of the flag became the choice «Значок в трее» under the group.
+    let group_end = rows.find("id: Updates").expect("the last switch");
+    let choice = rows
+        .find("Segments { id: TrayIcon")
+        .expect("«Общие»: the choice of the tray icon");
     assert!(
-        rows.contains(&format!(
-            "hint: Some({})",
-            quoted(settings::IDS_TRAY_FLAG_HINT)
-        )),
-        "«Общие»: the hint of the flag: {rows}"
+        group_end < choice,
+        "the choice stands under the switches: {rows}"
+    );
+    // Решение 208.269: no line under the choice — the language follows it.
+    assert!(
+        !rows[choice..].contains("Text("),
+        "«Общие»: nothing between the choice and the language: {rows}"
     );
 
     let diagnostics = body("settings Diagnostics");
@@ -595,10 +621,12 @@ fn the_theme_of_the_settings_stays_a_segmented_switch_under_the_language() {
                 false,
                 &text,
             );
+            // T-128-3: the choice of the tray icon is a segmented switch too, above the language —
+            // «Оформление» is the last one.
             let track = layout
                 .items
                 .iter()
-                .find(|item| matches!(item.part, Part::Track))
+                .rfind(|item| matches!(item.part, Part::Track))
                 .map(|item| item.rect);
             let language_field = layout
                 .items
@@ -615,6 +643,99 @@ fn the_theme_of_the_settings_stays_a_segmented_switch_under_the_language() {
                 track.y > language_field.bottom() && track.w >= language_field.w,
                 "{language:?} {size:?}: the segments under the language, across the column: \
                  {track:?} {language_field:?}"
+            );
+        }
+    }
+}
+
+/// **Task T-128-3, решения 208.262 (5), 208.263 (5) — «Значок в трее: Обычный | Флаг | Буквы» in
+/// «Общие»:** a segmented switch under its label with the label «новое» after it, each segment with
+/// its icon of 16 × 16 before the words — the icon of the program, then the flag and the letters of
+/// the language of the interface as the tray draws them (`flags::face_of_language`,
+/// `flags::letters_of_language` of its LANGID) — in the narrow and the wide window, in Russian,
+/// English and Hebrew (mirrored); no line under it (решение 208.269).
+///
+/// Red before (on `df30cf3`): «Общие» had the check box `TrayFlag` and no segment with an icon.
+#[test]
+fn the_choice_of_the_tray_icon_shows_each_choice_with_its_icon() {
+    use lang_switcher::flags;
+    use lang_switcher::ui::layout::Part;
+    use lang_switcher::ui::scene::SegmentIcon;
+
+    with_product_strings();
+    for language in [Language::Ru, Language::En, Language::He] {
+        let direction = if language.is_rtl() {
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
+        };
+        let text = Text::new(language.tag(), direction).expect("DirectWrite");
+        let (_, window) = window_of_settings::states(language)
+            .into_iter()
+            .find(|(name, _)| name == "settings General")
+            .expect("the state of «Общие»");
+        let langid = language.langid();
+        let wanted = [
+            SegmentIcon::App,
+            SegmentIcon::Face(flags::face_of_language(langid)),
+            SegmentIcon::Face(flags::letters_of_language(langid)),
+        ];
+        let words = [
+            settings::IDS_TRAY_ICON_PLAIN,
+            settings::IDS_TRAY_ICON_FLAG,
+            settings::IDS_TRAY_ICON_LETTERS,
+        ]
+        .map(|id| settings::text_in(language, id));
+
+        for size in [client_size(900.0, 540.0), client_size(620.0, 500.0)] {
+            let layout = fit::emergency(
+                &window,
+                size,
+                fit::k_for(language.tag(), size.class),
+                language.is_rtl(),
+                &text,
+            );
+            let segments: Vec<(String, Option<SegmentIcon>, bool)> = layout
+                .items
+                .iter()
+                .filter_map(|item| match &item.part {
+                    Part::Segment {
+                        label,
+                        icon,
+                        selected,
+                        ..
+                    } if icon.is_some() => Some((label.clone(), icon.clone(), *selected)),
+                    _ => None,
+                })
+                .collect();
+            let what = format!("{language:?} {size:?}");
+
+            assert_eq!(
+                segments.len(),
+                3,
+                "{what}: three segments with icons: {segments:?}"
+            );
+            for (index, (label, icon, selected)) in segments.iter().enumerate() {
+                assert_eq!(label, &words[index], "{what}: the words of segment {index}");
+                assert_eq!(icon.as_ref(), Some(&wanted[index]), "{what}: its icon");
+                assert_eq!(*selected, index == 0, "{what}: «Обычный» is the default");
+            }
+            assert!(
+                matches!(wanted[1], SegmentIcon::Face(flags::Face::Flag(_))),
+                "{language:?}: the language of the interface has a flag"
+            );
+
+            let badge = layout
+                .items
+                .iter()
+                .position(|item| matches!(item.part, Part::Badge { .. }));
+            let first_segment = layout
+                .items
+                .iter()
+                .position(|item| matches!(&item.part, Part::Segment { icon: Some(_), .. }));
+            assert!(
+                badge.is_some() && badge < first_segment,
+                "{what}: the label «новое» after the label, over the segments"
             );
         }
     }

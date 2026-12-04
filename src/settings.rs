@@ -1763,6 +1763,15 @@ pub const IDS_HINT_TEXT_10: u16 = 3340;
 // from the stages of 2.0.0 that number on from 3386. The texts of section 2 of the TZ, accepted by the
 // owner (208.264 (1)); in the 64 languages in English until the wave of the controller (the record of
 // `tests\support\excused.rs`).
+/// «Значок в трее» — the label of the choice of the tray icon in «Общие» (T-128-3); it replaced the
+/// check box [`IDS_TRAY_FLAG`].
+pub const IDS_TRAY_ICON_LABEL: u16 = 3440;
+/// «Обычный» — the segment of the plain icon of the program.
+pub const IDS_TRAY_ICON_PLAIN: u16 = 3441;
+/// «Флаг» — the segment of the flag of the layout.
+pub const IDS_TRAY_ICON_FLAG: u16 = 3442;
+/// «Буквы» — the segment of the letters of the layout's language.
+pub const IDS_TRAY_ICON_LETTERS: u16 = 3443;
 /// «Раскладки…» — the entry of the menu of FR-91 under «Приостановить» that opens the list of
 /// layouts, the list a click on the icon opens (T-128-5).
 pub const IDS_MENU_LAYOUTS: u16 = 3453;

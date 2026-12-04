@@ -718,6 +718,10 @@ pub const FIELD_PAD: Pad = Pad::em(0.45, 0.7);
 pub const MULTILINE_PAD: Pad = Pad::em(0.55, 0.75);
 /// Сегмент — поля ячейки.
 pub const SEGMENT_PAD: Pad = Pad::em(0.35, 0.9);
+/// ◆ Сегмент со значком — значок перед словами (выбор «Значок в трее», T-128-3, макет 208.263:
+/// 16 × 16) и промежуток до слов (макет: 6).
+pub const SEGMENT_ICON: Pt = Pt(16.0);
+pub const SEGMENT_ICON_GAP: Pt = Pt(6.0);
 /// ◆ Сегмент под мышью — заливка внутри дорожки, на столько от её края: рамка дорожки цела
 /// (AUDIT-180b п. 3, решение 208.227).
 pub const SEGMENT_HOVER_INSET: Pt = Pt(2.0);

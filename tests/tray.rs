@@ -6630,6 +6630,8 @@ fn after_the_update_a_file_of_1_9_0_shows_the_icon_1_9_0_showed() {
         fs::write(home.config(), &original).expect("the file of 1.9.0 must be writable");
 
         let mut tray = install(&window, &home);
+        // ⚠ With the flag on, the install reads the layout of the window in front of the machine the
+        // tests run on: what the tray shows before the reading handed in below is that machine's.
         let plain = tray.shown_icon();
         tray.show_flag_of(Some(english));
 
@@ -6645,7 +6647,6 @@ fn after_the_update_a_file_of_1_9_0_shows_the_icon_1_9_0_showed() {
                 matches!(tray.shown_face(), Some(Face::Flag(_))),
                 "a flag, not the letters"
             );
-            assert_ne!(tray.shown_icon(), plain, "and the record carries it");
         } else {
             assert_eq!(tray.config().general.tray_icon, TrayIcon::Plain);
             assert!(!tray.flag_on(), "the check box off is the plain icon");
@@ -6710,9 +6711,17 @@ fn the_letters_are_the_icon_while_the_letters_are_chosen() {
         tray.shown_face()
     );
 
+    // ⚠ `replace_config` reads the layout of the window in front of the machine the tests run on; the
+    // reading handed in after it is what the test knows.
     let mut back = tray.config().clone();
     back.general.tray_icon = TrayIcon::Letters;
     tray.replace_config(back);
+    assert!(
+        matches!(tray.shown_face(), Some(Face::Plate(_))),
+        "the letters in the same update: {:?}",
+        tray.shown_face()
+    );
+    tray.show_flag_of(Some(russian));
     assert_eq!(tray.shown_face(), Some(Face::Plate("RU".to_owned())));
 
     let mut off = tray.config().clone();
@@ -7108,10 +7117,28 @@ mod window_of_the_settings {
             "t20-flag",
             |config| config.general.tray_icon = TrayIcon::Flag,
             |window, _| {
-                window.event(Event::Toggled(Id::TrayFlag, false));
+                // T-128-3: «Обычный», the first segment of the choice «Значок в трее».
+                window.event(Event::Selected(Id::TrayIcon, 0));
             },
             |config| config.general.tray_icon == TrayIcon::Flag,
             || live(Tray::flag_on),
+        );
+    }
+
+    /// T-128-3: the choice of the tray icon in force at once — from the letters to the flag (both follow
+    /// the layout, so no hint of T-119-5 comes up on the screen of the machine the tests run on).
+    #[test]
+    fn the_choice_of_the_tray_icon_goes_in_force() {
+        let _flag = flag_tests();
+        goes_in_force(
+            "e128-choice",
+            |config| config.general.tray_icon = TrayIcon::Letters,
+            |window, _| {
+                // «Флаг», the second segment of «Значок в трее».
+                window.event(Event::Selected(Id::TrayIcon, 1));
+            },
+            |config| config.general.tray_icon,
+            || live(|tray| tray.config().general.tray_icon),
         );
     }
 

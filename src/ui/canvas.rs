@@ -1232,6 +1232,19 @@ impl Painter<'_, '_> {
     /// The flag of `layout` as the tray shows it (`flags::icon`), in `rect`, at the pixels of the
     /// frame; `dark_bar` — the frame of a flag on a dark taskbar. Its bitmap is kept for the target.
     pub fn flag(&mut self, layout: crate::layouts::LayoutId, rect: Rect, dark_bar: bool) {
+        self.shown(Shown::Layout(layout), rect, dark_bar);
+    }
+
+    /// A face of module `flags` — the flag or the plate of letters — as the tray draws it, in `rect`
+    /// (the icons of the choice «Значок в трее», T-128-3); `dark_bar` — the look of a dark taskbar.
+    /// Its bitmap is kept for the target, as a flag's.
+    pub fn face(&mut self, face: &crate::flags::Face, rect: Rect, dark_bar: bool) {
+        self.shown(Shown::Face(face.clone()), rect, dark_bar);
+    }
+
+    /// [`Painter::flag`] and [`Painter::face`]: the face drawn by `flags::icon` at the pixels of
+    /// the frame.
+    fn shown(&mut self, shown: Shown, rect: Rect, dark_bar: bool) {
         let side = (rect.w * self.scale).round().max(1.0) as i32;
         let make = || {
             let look = crate::flags::Look {
@@ -1240,11 +1253,15 @@ impl Painter<'_, '_> {
                 unread: false,
                 dark_bar,
             };
-            crate::flags::icon(&crate::flags::face_of(layout), look)
+            let face = match &shown {
+                Shown::Layout(layout) => crate::flags::face_of(*layout),
+                Shown::Face(face) => face.clone(),
+            };
+            crate::flags::icon(&face, look)
         };
         match self.kind {
             Kind::Direct2D { target, .. } => {
-                let key = (target.as_raw() as usize, layout, side, dark_bar);
+                let key = (target.as_raw() as usize, shown.clone(), side, dark_bar);
                 let bitmap = FLAGS.with(|kept| {
                     let mut kept = kept.borrow_mut();
                     if let Some((_, bitmap)) = kept.iter().find(|(known, _)| *known == key) {
@@ -1958,7 +1975,15 @@ fn bitmap_of_photo(
 }
 
 /// The flags kept for a frame: (target, layout, side, dark taskbar) and the bitmap.
-type FlagBitmaps = Vec<((usize, crate::layouts::LayoutId, i32, bool), ID2D1Bitmap)>;
+type FlagBitmaps = Vec<((usize, Shown, i32, bool), ID2D1Bitmap)>;
+
+/// What a kept flag bitmap shows: the flag of a layout (the picture of «Обновлено») or a face of
+/// module `flags` handed in (the icons of «Значок в трее», T-128-3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Shown {
+    Layout(crate::layouts::LayoutId),
+    Face(crate::flags::Face),
+}
 
 /// ⭐ The bitmaps kept for the render target at `target` — the program's icon, the flags — let go
 /// with it (Д4, stand of 21.11: a crash at «Выход», 3 of 3). A bitmap belongs to the device of its

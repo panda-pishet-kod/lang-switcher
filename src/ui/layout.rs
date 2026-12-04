@@ -22,7 +22,7 @@
 
 use crate::ui::canvas::Rect;
 use crate::ui::scene::{Art, ButtonKind, FieldKind, ListItem, Node, Surface, Window, WindowKind};
-use crate::ui::scene::{MenuState, OnPicture, PhotoPlace, Trailing};
+use crate::ui::scene::{MenuState, OnPicture, PhotoPlace, SegmentIcon, Trailing};
 use crate::ui::text::{Align, Measure, Style, Wrap};
 use crate::ui::tokens::{
     self, BLOCK_GAP, BLOCK_PAD, BLOCK_ROW_GAP, BRAND_FROM_BOTTOM, BRAND_FROM_EDGE, BUTTON_GAP,
@@ -54,7 +54,7 @@ use crate::ui::tokens::{
     ON_PICTURE_KEY_PAD, ON_PICTURE_WEIGHT, ON_PICTURE_WORD, ON_PICTURE_WORD_INSET,
 };
 use crate::ui::tokens::{ROW_FIELD_MIN, SETTINGS_PANEL_GAP, SETTINGS_PANEL_PAD, STATUS_DOT};
-use crate::ui::tokens::{WIZARD_STEP, WIZARD_STEP_GAP};
+use crate::ui::tokens::{SEGMENT_ICON, SEGMENT_ICON_GAP, WIZARD_STEP, WIZARD_STEP_GAP};
 
 /// The class of a window by its width: the table of type sizes has a factor per class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,6 +208,8 @@ pub enum Part {
         index: usize,
         selected: bool,
         label: String,
+        /// The icon before the words (T-128-3); none for a segment of words alone.
+        icon: Option<SegmentIcon>,
     },
     /// The box of a choice field.
     Field {
@@ -1382,7 +1384,16 @@ impl<I: Copy> Placer<'_, I> {
                 label,
                 options,
                 selected,
-            } => self.segments(*id, label, options, *selected, x, y, w),
+                icons,
+                badge,
+            } => self.segments(
+                *id,
+                (label, badge.as_deref()),
+                options,
+                icons,
+                *selected,
+                (x, y, w),
+            ),
             Node::Choice {
                 id,
                 label,
@@ -2681,36 +2692,80 @@ impl<I: Copy> Placer<'_, I> {
         h
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// A segmented switch under its label — and, for the choice «Значок в трее» (T-128-3), an icon
+    /// of 16 × 16 before the words of each segment and the label «new» after the label. A cell is as
+    /// wide as the widest words with their icon; when the cells do not fit the column, a choice field
+    /// without the icons.
     fn segments(
         &mut self,
         id: I,
-        label: &str,
+        (label, badge): (&str, Option<&str>),
         options: &[String],
+        icons: &[SegmentIcon],
         selected: usize,
-        x: f32,
-        y: f32,
-        w: f32,
+        (x, y, w): (f32, f32, f32),
     ) -> f32 {
         let style = self.style(Role::Body);
         let (v, h) = (self.em(SEGMENT_PAD.v), self.em(SEGMENT_PAD.h));
         let count = options.len().max(1) as f32;
+        let icon = if icons.is_empty() {
+            0.0
+        } else {
+            SEGMENT_ICON.0 + SEGMENT_ICON_GAP.0
+        };
         let cell = options
             .iter()
             .map(|option| self.width_of(style, option))
             .fold(0.0, f32::max)
+            + icon
             + h * 2.0;
-        let (track_w, track_h) = (cell * count, style.line_height() + v * 2.0);
+        let (track_w, track_h) = (
+            cell * count,
+            style.line_height().max(SEGMENT_ICON.0) + v * 2.0,
+        );
 
         // Always on a line of its own across the column, its label over it (208.209, AUDIT-180 О5);
         // a choice field when its cells do not fit even there.
         if track_w <= w {
-            let above = self.label_above(label, x, y, w);
-            self.track(id, options, selected, Rect::new(x, y + above, w, track_h));
+            let above = match badge {
+                None => self.label_above(label, x, y, w),
+                Some(badge) => self.label_with_badge(label, badge, x, y, w),
+            };
+            self.track(
+                id,
+                options,
+                icons,
+                selected,
+                Rect::new(x, y + above, w, track_h),
+            );
             return above + track_h;
         }
 
         self.choice(id, label, options, selected, x, y, w)
+    }
+
+    /// The label over a segmented switch with the label «new» after its words — on their line while
+    /// it fits there, under them when it does not (the rule of a line with a switch, `control`).
+    fn label_with_badge(&mut self, label: &str, badge: &str, x: f32, y: f32, w: f32) -> f32 {
+        let role = Role::FieldLabel;
+        let badge_style = self.style(Role::Label);
+        let gap = self.em(BADGE_GAP);
+        let label_w = self.width_of(self.style(role), label);
+        let badge_w = self.width_of(badge_style, badge).min(w);
+        let part = Part::Badge {
+            text: badge.to_owned(),
+        };
+        let text = if label_w + gap + badge_w <= w {
+            let h = self.text(role, label, x, y, label_w, Wrap::OneLine);
+            self.push(part, Rect::new(x + label_w + gap, y, badge_w, h), None);
+            h
+        } else {
+            let h = self.text(role, label, x, y, w, Wrap::Words);
+            let line = badge_style.line_height();
+            self.push(part, Rect::new(x, y + h, badge_w, line), None);
+            h + line
+        };
+        text + self.em(FIELD_LABEL_GAP)
     }
 
     /// The label over a field, a choice field or a segmented switch — in the role and at the gap of
@@ -2814,7 +2869,14 @@ impl<I: Copy> Placer<'_, I> {
         top - y
     }
 
-    fn track(&mut self, id: I, options: &[String], selected: usize, at: Rect) {
+    fn track(
+        &mut self,
+        id: I,
+        options: &[String],
+        icons: &[SegmentIcon],
+        selected: usize,
+        at: Rect,
+    ) {
         self.push(Part::Track, at, Some(id));
         let cell = at.w / options.len().max(1) as f32;
         for (index, option) in options.iter().enumerate() {
@@ -2822,6 +2884,7 @@ impl<I: Copy> Placer<'_, I> {
                 index,
                 selected: index == selected,
                 label: option.clone(),
+                icon: icons.get(index).cloned(),
             };
             self.push(
                 part,

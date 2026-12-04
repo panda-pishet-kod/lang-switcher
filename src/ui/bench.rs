@@ -196,6 +196,8 @@ pub fn catalogue(word: &dyn Fn(&str) -> String, b: f32, measure: &dyn Measure) -
             label: word("IDS_THEME_LABEL"),
             options: vec![word("IDS_THEME_LIGHT"), word("IDS_THEME_DARK")],
             selected: 0,
+            icons: Vec::new(),
+            badge: None,
         },
     );
     node(
@@ -213,6 +215,8 @@ pub fn catalogue(word: &dyn Fn(&str) -> String, b: f32, measure: &dyn Measure) -
                 word("IDS_THEME_SYSTEM"),
             ],
             selected: 2,
+            icons: Vec::new(),
+            badge: None,
         },
     );
     for (name, selected) in [
