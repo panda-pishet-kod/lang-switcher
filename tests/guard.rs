@@ -2605,3 +2605,59 @@ fn the_capture_is_one_body_in_guard_and_reads_no_title() {
         "the detector does not see the chain of e99 — it cannot fail"
     );
 }
+
+// ---------------------------------------------------------------------------------------
+// ⭐ Stage E126 — the windows of this program get their verdict without levels 2 and 3
+// ---------------------------------------------------------------------------------------
+
+/// **The guard of stage E126** (word of the controller, 2026-12-04): the verdict without UI
+/// Automation is for the windows of this process only; a window of any other process goes the levels
+/// of FR-72 exactly as on `df30cf3`. The rule — a window gone (zeros) is not ours, another process is
+/// not ours — and the function on real windows: one this test makes, and the window of the desktop of
+/// the shell, which is another process's.
+#[test]
+fn only_a_window_of_this_process_is_answered_without_the_levels() {
+    let own = std::process::id();
+    assert!(guard::is_own_window(7, own, own));
+    for (thread, pid) in [(7, own + 1), (7, 4), (0, own), (7, 0)] {
+        assert!(
+            !guard::is_own_window(thread, pid, own),
+            "thread {thread}, process {pid}"
+        );
+    }
+
+    // SAFETY: a popup of the system class of a field, owned by this thread, never shown.
+    let mine = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("EDIT"),
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            10,
+            10,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .expect("a window of this process");
+    assert!(guard::answers_own_window(mine), "a window of this process");
+    // SAFETY: the window made above, of this thread.
+    let _ = unsafe { DestroyWindow(mine) };
+
+    // SAFETY: takes no arguments; the desktop of the shell is explorer's window (another process).
+    let shell = unsafe { windows::Win32::UI::WindowsAndMessaging::GetShellWindow() };
+    if !shell.is_invalid() {
+        assert!(
+            !guard::answers_own_window(shell),
+            "the desktop of the shell is another process's window"
+        );
+    }
+    assert!(
+        !guard::answers_own_window(HWND::default()),
+        "no window is not ours"
+    );
+}

@@ -167,6 +167,13 @@ impl Page {
         self.wizard.current() == Step::Preview && self.wizard.post() == Post::Failed
     }
 
+    /// Whether «Назад» stands on the page: from the second step on, the preview included; not on «Не
+    /// удалось отправить» and not on the thanks. ⭐ Stage E126: the row of the window and Esc ask the
+    /// same question.
+    fn back_offered(&self) -> bool {
+        self.wizard.current() != Step::Done && self.wizard.number() > 0 && !self.failed()
+    }
+
     /// The line over the title: «Написать автору · шаг N из M» on a step of the road, the name of
     /// the window alone on the thanks and on «Не удалось отправить», which are no steps of it.
     fn eyebrow(&self, step: Option<usize>) -> String {
@@ -486,7 +493,7 @@ impl Page {
         }
         let words = self.wizard.words();
         let mut row = vec![self.button(Id::Cancel, IDS_WIZARD_CANCEL, ButtonKind::Normal)];
-        if self.wizard.number() > 0 && !self.failed() {
+        if self.back_offered() {
             row.push(self.button(Id::Back, IDS_WIZARD_BACK, ButtonKind::Normal));
         }
         row.push(self.button(Id::Next, words.next, ButtonKind::Primary));
@@ -577,6 +584,25 @@ impl Content for Page {
 
     fn theme(&self) -> ThemeSetting {
         self.theme
+    }
+
+    /// ⭐ **Stage E126 (решение 208.262 (7), обращение PKMF5W1G п. 4).** Esc is «Назад» wherever
+    /// «Назад» stands — the second step on, the preview included — and keeps what was typed, as the
+    /// button does; on the first step, on «Не удалось отправить», on the thanks and while the appeal
+    /// is on its way (every button grey) it closes the window, as before.
+    fn escape(&self) -> Option<Id> {
+        (self.back_offered() && !matches!(self.wizard.post(), Post::Sending(_))).then_some(Id::Back)
+    }
+
+    /// ⭐ **Stage E126 (решения 208.262 (8), 208.263 (2), обращение PKMF5W1G п. 5).** Tab: the
+    /// elements of the step top to bottom, «Назад», «Далее» (or «Отправить»), «Отмена» last; the
+    /// buttons stay where they stand — «Отмена» at its own edge (passport §6).
+    fn focus_order(&self, mut order: Vec<Id>) -> Vec<Id> {
+        if let Some(at) = order.iter().position(|id| *id == Id::Cancel) {
+            let cancel = order.remove(at);
+            order.push(cancel);
+        }
+        order
     }
 }
 
@@ -705,6 +731,14 @@ impl Content for Product {
 
     fn timer(&self) -> Option<u32> {
         self.page.wizard.timer()
+    }
+
+    fn escape(&self) -> Option<Id> {
+        self.page.escape()
+    }
+
+    fn focus_order(&self, order: Vec<Id>) -> Vec<Id> {
+        self.page.focus_order(order)
     }
 }
 

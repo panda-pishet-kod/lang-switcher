@@ -191,8 +191,9 @@ fn colorref(colour: Rgb) -> COLORREF {
     )
 }
 
-/// Asks the field `hwnd`, through the timeout form of FR-72.
-fn tell(hwnd: HWND, message: u32, wparam: usize, lparam: isize) -> usize {
+/// Asks the field `hwnd`, through the timeout form of FR-72. ⭐ Stage E126: also the road of the
+/// hotkey in a field of this program (`own_field`) — one body for every message to a field.
+pub(crate) fn tell(hwnd: HWND, message: u32, wparam: usize, lparam: isize) -> usize {
     let mut answer = 0_usize;
     // SAFETY: a window of this thread; no pointer travels in the messages sent here, and `answer`
     // is a live local.

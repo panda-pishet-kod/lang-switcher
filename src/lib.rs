@@ -29,6 +29,10 @@ pub mod layouts;
 pub mod letter_stats;
 pub mod letters;
 pub mod links;
+/// ⭐ Stage E126 — the text fields of this program take the hotkey by a road of their own: the UI
+/// thread converts in the field itself, with no `Ctrl+C`, no clipboard and no packet (решение
+/// 208.262 (3)).
+pub mod own_field;
 pub mod sandbox;
 pub mod selection;
 pub mod settings;

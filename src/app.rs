@@ -3735,6 +3735,21 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
 
+        // ⭐ Stage E126: a press in a text field of this thread, handed over by the input thread
+        // (`own_field::press`), and the timer that waits for the keys still in the queue. Answered
+        // only at the UI window (SEC-05); a forged message finds an empty slot.
+        crate::own_field::WM_APP_OWN_FIELD if is_ui_window(hwnd) => {
+            crate::own_field::on_message(hwnd);
+
+            LRESULT(0)
+        }
+
+        WM_TIMER if wparam.0 == crate::own_field::OWN_FIELD_TIMER_ID && is_ui_window(hwnd) => {
+            crate::own_field::on_tick(hwnd);
+
+            LRESULT(0)
+        }
+
         // Tasks T-01-4 and T-03-1. Two modules get their look at the message next, because
         // between them they own values that cannot be written as a `match` arm here: one of
         // the tray's is only known at run time (`RegisterWindowMessage`), and the hook's are
@@ -4032,7 +4047,18 @@ unsafe extern "system" fn window_proc(
                 let _ = post_to(Role::Ui, sound_message_for(late_press(took)));
             }
 
-            if (hotkey || handed_back) && !(hotkey && crate::selection::wants_selection_path()) {
+            // ⭐ **Stage E126 (обращение VT82G5SH, решение 208.262 (3)) — a text field of this program
+            // in front takes the press by a road of its own**, before either of the two below: the
+            // UI thread puts the field right itself, with no `Ctrl+C`, no clipboard and no packet
+            // (`own_field`). Asked first, so the seventh reason of FR-60 is not counted for a field it
+            // no longer concerns; `false` — no such field, or nothing it could hand over — leaves the
+            // press to the roads below exactly as they were. The input window only (SEC-05).
+            let own_field = hotkey && is_input_window(hwnd) && crate::own_field::press();
+
+            if (hotkey || handed_back)
+                && !own_field
+                && !(hotkey && crate::selection::wants_selection_path())
+            {
                 // ⚠ **FR-100, task Т-21-5 — the answer is not made here.** This is the input
                 // thread, whose budget NFR-09 puts at thirty milliseconds for the whole of a
                 // replacement, and section 6.1 gives the process's slow work to the UI thread.
@@ -4133,6 +4159,17 @@ unsafe extern "system" fn window_proc(
                 {
                     let _ = post_to(Role::Ui, sound_message_for(press));
                 }
+            }
+
+            // ⭐ **Stage E126 — the answer of a field of this program** (`own_field::finish`): the
+            // bookkeeping of FR-10 and FR-32, the switch of step 5 and the tone of FR-100 — after the
+            // field was put right by its own thread. The input window only (SEC-05): a forged message
+            // finds no answer and does nothing.
+            if message == crate::own_field::WM_APP_OWN_FIELD_DONE
+                && is_input_window(hwnd)
+                && let Some(press) = crate::own_field::finish()
+            {
+                let _ = post_to(Role::Ui, sound_message_for(press));
             }
 
             // ⭐ **FR-105, stage E124 — the third hotkey, «Заменить знаки».** The callback recognised it,

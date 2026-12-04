@@ -3798,6 +3798,12 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
     // the copy of the strokes `take_symbol_tail` reads, the combination a `SymbolTail` keeps (its
     // `Drop`), the undo taken out of the recorder and the sign typed by `on_replace_key`.
     //
+    // ⭐ Stage E126 — five more, of the press in a field of this program: the two texts of
+    // `OwnTyped` (what stands on the screen and what goes in its place, zeroed by its `Drop`), the
+    // one of them left when the other could not be rendered (`own_field_press`), the copy of the
+    // strokes `own_field_press` takes out of the recorder, and the text of `render` it could not
+    // finish.
+    //
     // ⭐ FR-106, stage E127 — five more, of the fourth key: the copy of the strokes `take_case_word`
     // reads, the circle taken out of the recorder and the word «как было» of `on_case_key`, and the
     // two texts of a `CaseStep` (its `Drop`) — the text on the screen and the text typed.
@@ -3805,7 +3811,7 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
 
     assert_eq!(
         zeroed.len(),
-        15,
+        20,
         "every working buffer is zeroed through the helper: {zeroed:?}"
     );
 
