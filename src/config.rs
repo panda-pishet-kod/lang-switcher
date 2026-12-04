@@ -505,6 +505,88 @@ impl SwitchHotkey {
     }
 }
 
+/// **Section `[replace_hotkey]` — the third hotkey, «Заменить знаки»** (FR-105, stage E124, решения
+/// 208.258…208.260). With 2.0.0.
+///
+/// `enabled` is the switch of the group: `false` — the default and what every file before it means;
+/// `true` — the person turned it on through the warning. The key is kept when the switch goes off,
+/// and comes back with it. An empty `key` is «не задана».
+///
+/// `key`, `modifiers` and `trigger` are read the way `[hotkey]` reads them ([`Hotkey::binding`], one
+/// body): a key, a combination, the double press of `Shift`, the tap of `Ctrl+Alt`. **Not a tap of a
+/// lone `Ctrl`** — that is the second key's alone (208.228): `trigger = "tap"` with a `Ctrl` reads as
+/// no key.
+///
+/// ⚠ **A third key that is no good is no key**, as the second: an unknown name, a lawless trigger, or
+/// the main key of the first or of the second ([`Config::replace_binding`]).
+///
+/// ⚠ **`schema_version` stays 10**, for the reason of `[switch_hotkey]` (В-6): no value of a closed
+/// set is new, a build before it skips the section (no `deny_unknown_fields`) and drops it at its next
+/// write — the third key is lost on a way back, and nothing else is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplaceHotkey {
+    /// The switch of the group «Заменить знаки».
+    #[serde(default)]
+    pub enabled: bool,
+    /// The name of the key, as `[hotkey] key`; empty — not set.
+    #[serde(default)]
+    pub key: String,
+    /// The modifiers held with it, as `[hotkey] modifiers`.
+    #[serde(default)]
+    pub modifiers: Vec<String>,
+    /// How the key is pressed: `press`, `double_tap` or the tap of `Ctrl+Alt`.
+    #[serde(default = "default_hotkey_trigger")]
+    pub trigger: String,
+}
+
+impl Default for ReplaceHotkey {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            key: String::new(),
+            modifiers: Vec::new(),
+            trigger: default_hotkey_trigger(),
+        }
+    }
+}
+
+impl ReplaceHotkey {
+    /// Whether a key is written in the section at all — an empty `key` is «не задана».
+    pub fn is_set(&self) -> bool {
+        !self.key.trim().is_empty()
+    }
+
+    /// The code and the set this section means **on its own** — `None` for no key and for a key
+    /// that is no good; one body with the first key ([`Hotkey::binding`]). Whether it collides with
+    /// the other two is [`Config::replace_binding`]'s question.
+    pub fn binding(&self) -> Option<(u16, u16)> {
+        if !self.is_set() {
+            return None;
+        }
+
+        self.as_hotkey().binding()
+    }
+
+    /// The key as `[hotkey]` would store it — the name, the modifiers, the trigger.
+    pub fn as_hotkey(&self) -> Hotkey {
+        Hotkey {
+            key: self.key.clone(),
+            modifiers: self.modifiers.clone(),
+            trigger: self.trigger.clone(),
+        }
+    }
+
+    /// The section with `hotkey` as its key, the switch as it is.
+    pub fn with_key(&self, hotkey: Hotkey) -> Self {
+        Self {
+            enabled: self.enabled,
+            key: hotkey.key,
+            modifiers: hotkey.modifiers,
+            trigger: hotkey.trigger,
+        }
+    }
+}
+
 /// **Whether two hotkeys share their main key** — решение 208.228, §5 of the design: one main key
 /// serves one purpose. The same code whatever the sets (`Pause` and `Shift+Pause` — a bare key
 /// answers with any modifiers held, 157.11), and two double presses of `Shift` (both are `VK_SHIFT`).
@@ -1063,6 +1145,10 @@ pub struct Config {
     /// Always written, as `[hotkey]` is.
     #[serde(default)]
     pub switch_hotkey: SwitchHotkey,
+    /// Section `[replace_hotkey]` — the third hotkey, «Заменить знаки» (FR-105, stage E124). Always
+    /// written, as `[switch_hotkey]` is.
+    #[serde(default)]
+    pub replace_hotkey: ReplaceHotkey,
     /// Section `[layouts]`.
     #[serde(default)]
     pub layouts: Layouts,
@@ -1101,6 +1187,7 @@ impl Default for Config {
             general: General::default(),
             hotkey: Hotkey::default(),
             switch_hotkey: SwitchHotkey::default(),
+            replace_hotkey: ReplaceHotkey::default(),
             layouts: Layouts::default(),
             replacement: Replacement::default(),
             selection: Selection::default(),
@@ -1522,6 +1609,31 @@ impl Config {
     /// of the design).
     pub fn two_keys(&self) -> bool {
         self.switch_binding().is_some()
+    }
+
+    /// **The third hotkey in force** — «Заменить знаки», FR-105: the code and the set of
+    /// `[replace_hotkey]` while its switch is on, or `None` — off, no key written, a key that is no
+    /// good, or a key whose main key is the first one's (as it is published: its binding, or `Pause`)
+    /// or the second one's in force ([`same_main_key`]).
+    ///
+    /// ⚠ **Off — `None`, and the program is the program of 1.9.0** (the guard of stage E124): no third
+    /// key is published, nothing in the hook compares one.
+    pub fn replace_binding(&self) -> Option<(u16, u16)> {
+        if !self.replace_hotkey.enabled {
+            return None;
+        }
+
+        let replace = self.replace_hotkey.binding()?;
+        let fix = self
+            .hotkey
+            .binding()
+            .unwrap_or((crate::hook::DEFAULT_HOTKEY_VK, 0));
+        let taken = same_main_key(fix, replace)
+            || self
+                .switch_binding()
+                .is_some_and(|switch| same_main_key(switch, replace));
+
+        (!taken).then_some(replace)
     }
 
     /// [`Config::for_a_first_run`] with the language handed in — task T-55-9. Pure, so that a test

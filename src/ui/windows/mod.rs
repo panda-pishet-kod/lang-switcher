@@ -64,7 +64,7 @@ pub fn catalogue(language: Language) -> Vec<(String, Window<u16>)> {
             corners.push((name, content));
         }
     }
-    // The window of the settings (T-120-20): five sections and «Несколько раскладок».
+    // The window of the settings (T-120-20): six sections and «Несколько раскладок».
     all.extend(
         settings::states(language)
             .into_iter()

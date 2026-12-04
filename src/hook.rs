@@ -246,6 +246,17 @@ pub const WM_APP_HOTKEY: u32 = WM_APP + 3;
 /// carries no parameters that are read. The input window alone answers it (`app::window_proc`).
 pub const WM_APP_SWITCH_KEY: u32 = WM_APP + 34;
 
+/// ⭐ Message the callback posts to the input thread's window when it has recognised **the third
+/// hotkey, «Заменить знаки»** — FR-105, stage E124 ([`REPLACE_HOTKEY`]).
+///
+/// `WM_APP + 37`, the next free number of the program-wide row: `+ 36` is [`WM_APP_RESEND`].
+///
+/// SEC-05: any process at the same integrity level can post this too, and what it buys is the
+/// replacement of a rule at the end of what the person typed, or in what they selected — the same
+/// reach `WM_APP_HOTKEY` has always given, over the person's own text and nothing else. It carries
+/// no parameters that are read. The input window alone answers it (`app::window_proc`).
+pub const WM_APP_REPLACE_KEY: u32 = WM_APP + 37;
+
 /// ⭐ Message the callback posts to the input thread's window when **a `Shift` held back from a
 /// remote-desktop viewer has to reach it after all** — stage Э122, решение 208.253 (see
 /// [`HotkeyState::kept_shift`]).
@@ -453,6 +464,14 @@ pub struct Mode {
     /// Published in the same word as the first ([`set_hotkeys`]), so the two keys are never read
     /// from two different publications either.
     pub switch: SwitchKey,
+    /// ⭐ **The third hotkey, «Заменить знаки»** — `[replace_hotkey]`, FR-105, stage E124; the shape
+    /// of [`Self::switch`] — a key, a combination, the double press of `Shift`, the tap of `Ctrl+Alt`,
+    /// never a lone `Ctrl`. [`SwitchKey::NONE`] while its switch is off — the default, and then the
+    /// decision is the decision of 1.9.0 to the letter (the guard of the stage, `tests\replace_key.rs`).
+    ///
+    /// A word of its own ([`REPLACE_HOTKEY`]) beside the word of the two: the settings never move a
+    /// main key from one key to another in one publication — the capture refuses a key another holds.
+    pub replace: SwitchKey,
 }
 
 /// **The second hotkey as the callback compares it** — «Переключить раскладку», решение 208.228.
@@ -555,6 +574,13 @@ pub struct HotkeyState {
     pub switch_passed: bool,
     /// The second key pressed with another set — [`Self::hotkey_ordinary`].
     pub switch_ordinary: bool,
+    /// ⭐ **The third hotkey held down — FR-08 for «Заменить знаки»** (FR-105): the three fields of
+    /// the first key for a third key that is pressed. Each key holds its own.
+    pub replace_down: bool,
+    /// The fate of the press the third key's hold began with — [`Self::hotkey_passed`].
+    pub replace_passed: bool,
+    /// The third key pressed with another set — [`Self::hotkey_ordinary`].
+    pub replace_ordinary: bool,
     /// **The `Ctrl` held right now — the tap of [`SINGLE_TAP`]**: the code the callback saw go down,
     /// zero when none is. Kept only while the second key is a tap of `Ctrl`.
     pub ctrl_held: u16,
@@ -796,6 +822,10 @@ pub struct Outcome {
     /// (решение 208.228): the layout is switched, nothing is converted. Never together with
     /// [`Self::fire_hotkey`]: one stroke is one key's.
     pub fire_switch: bool,
+    /// ⭐ **The third hotkey has been recognised** — the `PostMessageW` of [`WM_APP_REPLACE_KEY`]
+    /// (FR-105): the rule at the end of the typing, or in the selection, is replaced. Never together
+    /// with the other two: one stroke is one key's.
+    pub fire_replace: bool,
     /// ⭐ **The two keys of the tap of `Ctrl+Alt` are down together** — the `PostMessageW` of
     /// [`WM_APP_MENU_MASK`] (решение 208.237 п. 2): the menu mask goes out while `Alt` is held, and its
     /// release is no lone `Alt` to the window in front.
@@ -812,6 +842,7 @@ impl Outcome {
         fire_hotkey: false,
         probe_layout: false,
         fire_switch: false,
+        fire_replace: false,
         mask_menu: false,
         resend: false,
     };
@@ -1088,10 +1119,19 @@ fn classify_stroke(
     // key that is pressed — its word carries the left `Alt`, which is never swallowed.
     let fix_pressed = !mode.hotkey_double_tap && !mode.hotkey_tap && key.vk == mode.hotkey_vk;
     let switch_pressed = mode.switch.is_pressed() && key.vk == mode.switch.vk;
-    let counting =
-        mode.hotkey_double_tap || mode.hotkey_tap || mode.switch.double_tap || mode.switch.tap;
+    // ⭐ FR-105, stage E124: the third key, «Заменить знаки», the same way — and never a stroke the
+    // first two have already taken (the settings refuse one main key to two keys; this keeps a
+    // stroke one key's even so). Off, it is `SwitchKey::NONE` and none of this compares anything.
+    let replace_pressed =
+        mode.replace.is_pressed() && key.vk == mode.replace.vk && !fix_pressed && !switch_pressed;
+    let counting = mode.hotkey_double_tap
+        || mode.hotkey_tap
+        || mode.switch.double_tap
+        || mode.switch.tap
+        || mode.replace.double_tap
+        || mode.replace.tap;
 
-    if !fix_pressed && !switch_pressed {
+    if !fix_pressed && !switch_pressed && !replace_pressed {
         return if counting {
             tap_stroke(mode, state, key, held, mouse)
         } else {
@@ -1115,12 +1155,19 @@ fn classify_stroke(
             &mut state.hotkey_ordinary,
             mode.hotkey_modifiers,
         )
-    } else {
+    } else if switch_pressed {
         (
             &mut state.switch_down,
             &mut state.switch_passed,
             &mut state.switch_ordinary,
             mode.switch.modifiers,
+        )
+    } else {
+        (
+            &mut state.replace_down,
+            &mut state.replace_passed,
+            &mut state.replace_ordinary,
+            mode.replace.modifiers,
         )
     };
 
@@ -1197,7 +1244,8 @@ fn classify_stroke(
                 // The hotkey of FR-02 is not a modifier and switches no layout — and the second
                 // key's switch is its own message, not this probe (решение 208.228).
                 probe_layout: false,
-                fire_switch: first_press && !fix_pressed,
+                fire_switch: first_press && switch_pressed,
+                fire_replace: first_press && replace_pressed,
                 mask_menu: false,
                 resend: false,
             }
@@ -1325,13 +1373,15 @@ fn tap_stroke(
     held: impl FnOnce() -> u16,
     mouse: impl FnOnce() -> u32,
 ) -> Outcome {
-    let pair = mode.hotkey_double_tap || mode.switch.double_tap;
+    let pair = mode.hotkey_double_tap || mode.switch.double_tap || mode.replace.double_tap;
     // Решение 208.237 п. 2: a tap of the second key is a lone `Ctrl` or `Ctrl+Alt` — the word says
     // which ([`CTRL_ALT_TAP`] carries the left `Alt`).
     let switch_chord = mode.switch.tap && mode.switch.vk == CTRL_ALT_TAP.0;
+    // FR-105: the third key's tap is `Ctrl+Alt` only — a lone `Ctrl` is the second key's (208.228).
+    let replace_chord = mode.replace.tap && mode.replace.vk == CTRL_ALT_TAP.0;
     let ctrl_tap = mode.switch.tap && !switch_chord;
     let tapped_ctrl = ctrl_tap && key.vk == mode.switch.vk;
-    let chord = mode.hotkey_tap || switch_chord;
+    let chord = mode.hotkey_tap || switch_chord || replace_chord;
 
     // One stroke may be asked about by two rules — the press of a `Ctrl` that may begin both its own
     // tap and the tap of `Ctrl+Alt` — so each question is asked at most once and the answer kept.
@@ -1389,14 +1439,19 @@ fn tap_stroke(
 
     // The pair of `Shift` is the key that has it; a tap of `Ctrl` is the second key's alone; the tap
     // of `Ctrl+Alt` is the key whose word carries it.
-    let (fix, switch) = match fire {
-        false => (false, false),
-        true if tapped_ctrl => (false, true),
-        true => (mode.hotkey_double_tap, mode.switch.double_tap),
+    let (fix, switch, replace) = match fire {
+        false => (false, false, false),
+        true if tapped_ctrl => (false, true, false),
+        true => (
+            mode.hotkey_double_tap,
+            mode.switch.double_tap,
+            mode.replace.double_tap,
+        ),
     };
-    let (fix, switch) = (
+    let (fix, switch, replace) = (
         fix || (chord_fire && mode.hotkey_tap),
         switch || (chord_fire && switch_chord),
+        replace || (chord_fire && replace_chord),
     );
 
     Outcome {
@@ -1407,6 +1462,7 @@ fn tap_stroke(
         },
         fire_hotkey: fix && !mode.hotkey_yields,
         fire_switch: switch && !mode.hotkey_yields,
+        fire_replace: replace && !mode.hotkey_yields,
         mask_menu: mask && !mode.hotkey_yields,
         ..ordinary_stroke(key)
     }
@@ -1837,6 +1893,12 @@ static HOTKEY_TARGET: AtomicUsize = AtomicUsize::new(NO_HANDLE);
 /// one to the other. One store, one load ([`set_hotkeys`], [`hotkeys`]).
 static HOTKEY: AtomicU64 = AtomicU64::new(DEFAULT_HOTKEY_VK as u64);
 
+/// ⭐ **The third hotkey, «Заменить знаки»** — FR-105, stage E124: the key in the low sixteen bits
+/// and its set (with [`DOUBLE_TAP`] or [`SINGLE_TAP`]) in the high sixteen, the shape of a half of
+/// [`HOTKEY`]; zero — no third key, which is the default and the whole of the program of 1.9.0.
+/// Published by the UI thread ([`set_replace_hotkey`]), read by [`current_mode`].
+static REPLACE_HOTKEY: AtomicU32 = AtomicU32::new(0);
+
 /// `general.enabled` as the callback sees it — FR-90, FR-95. Published by the UI thread.
 ///
 /// **Disarmed until the configuration says otherwise — task T-36-2, finding С19.** The two
@@ -1945,6 +2007,9 @@ thread_local! {
             switch_down: false,
             switch_passed: false,
             switch_ordinary: false,
+            replace_down: false,
+            replace_passed: false,
+            replace_ordinary: false,
             ctrl_held: 0,
             ctrl_taps: Taps::NONE,
             ctrl_mouse: 0,
@@ -2299,6 +2364,21 @@ pub fn hotkeys() -> ((u16, u16), (u16, u16)) {
     (half(word), half(word >> 32))
 }
 
+/// ⭐ **Publishes the third hotkey** — «Заменить знаки», FR-105: the key and its set with the flags in
+/// it, `(0, 0)` for none. Called by the UI thread, as [`set_hotkeys`] is.
+pub fn set_replace_hotkey(replace: (u16, u16)) {
+    let (vk, set) = replace;
+
+    REPLACE_HOTKEY.store(u32::from(vk) | (u32::from(set) << 16), Ordering::Relaxed);
+}
+
+/// The third hotkey the callback is currently matching against — `(0, 0)` is none (FR-105).
+pub fn replace_hotkey() -> (u16, u16) {
+    let word = REPLACE_HOTKEY.load(Ordering::Relaxed);
+
+    (word as u16, (word >> 16) as u16)
+}
+
 /// The hotkey the callback is currently matching against: the key and its modifier set — the
 /// first half of [`hotkeys`].
 pub fn hotkey() -> (u16, u16) {
@@ -2480,6 +2560,7 @@ pub fn current_mode() -> Mode {
     // flag left in the set would make every combination unequal to the set held).
     // Решение 208.228: and the second key out of the same load.
     let ((hotkey_vk, set), (switch_vk, switch_set)) = hotkeys();
+    let (replace_vk, replace_set) = replace_hotkey();
 
     Mode {
         active: is_active(),
@@ -2501,6 +2582,7 @@ pub fn current_mode() -> Mode {
         // Stage Э122: a fifth relaxed load, on the terms of the fourth above.
         viewer_in_front: viewer_in_front(),
         switch: SwitchKey::from_word(switch_vk, switch_set),
+        replace: SwitchKey::from_word(replace_vk, replace_set),
     }
 }
 
@@ -2536,7 +2618,7 @@ pub fn handle_input_message(message: u32, _wparam: WPARAM, _lparam: LPARAM) -> O
         // Решение 208.228: the second hotkey is a handoff of a recognised press as much as the
         // first — `app::window_proc` switched the layout one line before this, and it is counted
         // with the rest.
-        WM_APP_HOTKEY | WM_APP_SWITCH_KEY => {
+        WM_APP_HOTKEY | WM_APP_SWITCH_KEY | WM_APP_REPLACE_KEY => {
             HOTKEY_HANDOFFS.fetch_add(1, Ordering::Relaxed);
 
             // SEC-04a, feature `testing`. Outside the callback on purpose: this is the panic
@@ -3646,6 +3728,10 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
     // Решение 208.228: the second hotkey, by the same road to its own message.
     if outcome.fire_switch {
         post_hotkey(WM_APP_SWITCH_KEY);
+    }
+
+    if outcome.fire_replace {
+        post_hotkey(WM_APP_REPLACE_KEY);
     }
 
     // Решение 208.237 п. 2: both keys of the tap of `Ctrl+Alt` are down — the menu mask, now.

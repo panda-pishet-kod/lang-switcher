@@ -2123,6 +2123,12 @@ pub struct Wizard {
     layouts: Vec<String>,
     /// The appeal as the field holds it — the truth from the last step onwards.
     text: String,
+    /// ⭐ Stage E126: the appeal as it was last built of the answers, before the contact, and whether
+    /// the person has changed [`Wizard::text`] in its field since — so «Назад» (or Esc) and «Далее»
+    /// keep what they typed there while the answers it was built of stay as they were (решение
+    /// 208.262 (7): what was typed is kept while the window is open).
+    built: String,
+    edited: bool,
     /// What the field «Как с вами связаться» holds, as typed — задача T-107-3. Kept across the
     /// steps, so a person who goes back and forward finds it where they left it, and the line
     /// [`report::with_contact`] wrote into [`Wizard::text`] is found by it to be taken out again.
@@ -2264,6 +2270,8 @@ impl Wizard {
             status: String::new(),
             layouts,
             text: String::new(),
+            built: String::new(),
+            edited: false,
             contact: String::new(),
             post: Post::Ready,
             nonce: None,
@@ -2361,7 +2369,12 @@ impl Wizard {
         self.status.clear();
         if self.current() == Step::Preview {
             let built = report::build(&self.draft, &self.facts);
-            self.text = report::with_contact(&built, "", &self.contact);
+            // ⭐ Stage E126: the appeal the person changed stays, unless the answers changed under it.
+            if !(self.edited && built == self.built) {
+                self.text = report::with_contact(&built, "", &self.contact);
+                self.edited = false;
+            }
+            self.built = built;
         }
         Forward::Moved
     }
@@ -2421,6 +2434,8 @@ impl Wizard {
     /// The appeal as the person edited it in its field — from now on the truth.
     pub fn edit_appeal(&mut self, value: String) {
         if !value.is_empty() {
+            // Stage E126: a change by the person, not the field repeating what it was given.
+            self.edited |= value != self.text;
             self.text = value;
         }
     }

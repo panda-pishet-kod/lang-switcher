@@ -921,6 +921,12 @@ static OPERATIONS: &[(&str, Kind)] = &[
     // appended at the end so that no index above them moves.
     ("card picture refused", Kind::Process),
     ("card picture kept", Kind::Process),
+    // ⭐ Stage E124, FR-105: a press of the third key, «Заменить знаки», on the keystroke path (a classic
+    // console, a viewer of AnyDesk or RustDesk) — a sign
+    // cannot be typed by the keys of the keystroke path (stage Э96), so nothing was erased and the
+    // press was answered with the tone of a refusal. Recorded by `inject::on_replace_key`. A fact and
+    // no value — not the rule, not the window (SEC-01, SEC-07, §9); appended at the end.
+    ("symbol replacement refused (keystroke path)", Kind::Process),
     // Stage E125, task T-125-4 — what the journal kept on the disk says about the life of the
     // machine around the program, the watchdog putting the hook back for a reason other than its
     // routine tick, and one line per press of the selection path. Names only (SEC-07).
