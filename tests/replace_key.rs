@@ -178,15 +178,21 @@ struct ConfigOf190 {
     letters: Letters,
 }
 
-/// The document of `config` without its section `[replace_hotkey]`.
+/// The document of `config` without its section `[replace_hotkey]` — and, since stage E127, without
+/// `[case_hotkey]` either: a section 1.9.0 does not know as well, always written (its own guard —
+/// `tests\case_key.rs`).
 fn without_the_third(text: &str) -> String {
-    let start = text
-        .find("[replace_hotkey]")
-        .expect("the section is written");
-    let end = text[start + 1..]
-        .find("\n[")
-        .map_or(text.len(), |next| start + 1 + next + 1);
-    format!("{}{}", &text[..start], &text[end..])
+    let mut text = text.to_owned();
+
+    for header in ["[replace_hotkey]", "[case_hotkey]"] {
+        let start = text.find(header).expect("the section is written");
+        let end = text[start + 1..]
+            .find("\n[")
+            .map_or(text.len(), |next| start + 1 + next + 1);
+        text = format!("{}{}", &text[..start], &text[end..]);
+    }
+
+    text
 }
 
 /// **A build of 1.9.0 reads a file of 2.0.0 with the third key on, refuses nothing, and sees the
