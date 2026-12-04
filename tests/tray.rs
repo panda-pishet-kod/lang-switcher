@@ -8268,8 +8268,8 @@ fn the_details_button_opens_their_window_over_the_settings() {
         tray::dispatch_command(window.handle, tray::CMD_SETTINGS);
     });
     let opened = settings::open_window();
-    // «Диагностика»: the last of the five sections.
-    let section = opened.is_some_and(|hwnd| click_the_part(hwnd, "Section {", 4));
+    // «Диагностика»: the last of the six sections (208.263: «Дополнительные клавиши» after «Горячие клавиши»).
+    let section = opened.is_some_and(|hwnd| click_the_part(hwnd, "Section {", 5));
     let before = shell_windows_of_this_thread();
     let pressed = opened.is_some_and(|hwnd| {
         window_of_settings::testing::hidden_while(|| click_the_element(hwnd, "Details"))

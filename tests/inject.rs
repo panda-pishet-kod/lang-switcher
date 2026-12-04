@@ -3793,15 +3793,31 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
     // converted text and the `INPUT` packet of `replace_in_with`, the copy of the strokes
     // `on_hotkey` takes out of the recorder, and since stage Э105 (решение 193.1) the two texts
     // `OnScreen::as_typed` and `OnScreen::as_injected` count the letters of Windows over.
+    //
+    // ⭐ FR-105, stage E124 — five more, of the third key: the `INPUT` packet of `replace_text_in`,
+    // the copy of the strokes `take_symbol_tail` reads, the combination a `SymbolTail` keeps (its
+    // `Drop`), the undo taken out of the recorder and the sign typed by `on_replace_key`.
+    //
+    // ⭐ Stage E126 — five more, of the press in a field of this program: the two texts of
+    // `OwnTyped` (what stands on the screen and what goes in its place, zeroed by its `Drop`), the
+    // one of them left when the other could not be rendered (`own_field_press`), the copy of the
+    // strokes `own_field_press` takes out of the recorder, and the text of `render` it could not
+    // finish.
     let zeroed = code_lines_with(&source, "buffer::zero_slice(");
 
     assert_eq!(
         zeroed.len(),
-        5,
+        15,
         "every working buffer is zeroed through the helper: {zeroed:?}"
     );
 
-    for signature in ["pub fn replace_in_with", "pub fn on_hotkey"] {
+    for signature in [
+        "pub fn replace_in_with",
+        "pub fn on_hotkey",
+        "pub fn replace_text_in",
+        "fn take_symbol_tail",
+        "pub fn on_replace_key",
+    ] {
         let remainder = source
             .split(signature)
             .nth(1)

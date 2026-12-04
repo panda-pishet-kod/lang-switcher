@@ -153,6 +153,9 @@ pub enum Refusal {
     /// `Ctrl+Shift` (a modifier on its own, as [`Self::Modifier`], with nothing else held) and
     /// `Win+Space` (a press under `Win`, as [`Self::Reserved`]). Refused as before; the line says why.
     WindowsSwitch,
+    /// ⭐ **The key already replaces signs** — a capture of the first or the second key while the
+    /// third, «Заменить знаки», is in force with that main key (FR-105, stage E124).
+    TakenByReplace,
 }
 
 impl Refusal {
@@ -174,6 +177,8 @@ impl Refusal {
             Self::TakenBySwitch => IDS_CAPTURE_TAKEN_SWITCH,
             // Решение 208.237 п. 1.
             Self::WindowsSwitch => IDS_CAPTURE_WINDOWS_SWITCH,
+            // FR-105, stage E124 — text 7 of the TZ, accepted by the owner (208.260).
+            Self::TakenByReplace => crate::settings::IDS_CAPTURE_TAKEN_REPLACE,
         }
     }
 }
@@ -203,6 +208,10 @@ pub enum CaptureTarget {
     Fix,
     /// The second hotkey — `[switch_hotkey]`.
     Switch,
+    /// ⭐ The third hotkey — `[replace_hotkey]`, «Заменить знаки» (FR-105, stage E124): taken by the
+    /// rules of the first (п. 6 of the TZ) — a key, a combination, the double press of `Shift`, the tap
+    /// of `Ctrl+Alt`; a lone `Ctrl` is refused as a modifier on its own.
+    Replace,
 }
 
 /// What one press during a capture amounts to.
@@ -674,6 +683,12 @@ pub struct CaptureSession {
     /// The other hotkey in force — its code and set — which the press must not share its main key
     /// with ([`crate::settings::same_main_key`]); `None` — there is no other.
     other: Option<(u16, u16)>,
+    /// ⭐ **One more hotkey in force, and the refusal its main key earns** — FR-105, stage E124: three
+    /// keys, so a capture has two others. Set by [`Self::also_taken`]; `None` — there is none.
+    also: Option<((u16, u16), Refusal)>,
+    /// ⭐ The third hotkey the callback will be given back when this capture ends (FR-105): a capture
+    /// suspends all three keys, as it suspends both (§3 of the design of 208.228).
+    published_replace: (u16, u16),
     /// The `Ctrl` down in a capture of the second key — its side, zero for none (В-4).
     ctrl_side: u16,
     /// The tap of that `Ctrl`, by the hook's own rule of times ([`crate::hook::Taps::single`]).
@@ -806,8 +821,11 @@ impl CaptureSession {
     /// main key a press may not take ([`Refusal::TakenByFix`], [`Refusal::TakenBySwitch`]).
     pub fn arm_for(target: CaptureTarget, previous: Hotkey, other: Option<(u16, u16)>) -> Self {
         let published = crate::hook::hotkeys();
+        let published_replace = crate::hook::replace_hotkey();
 
         crate::hook::set_hotkeys((NO_HOTKEY_VK, 0), (NO_HOTKEY_VK, 0));
+        // FR-105: the third key too — a capture suspends every hotkey.
+        crate::hook::set_replace_hotkey((NO_HOTKEY_VK, 0));
 
         // ⚠ Task T-36-6 left this call exactly where it was and took away only the belief about
         // it: the flag is cleared, and `app::window_proc` publishes `tray.enabled()` back over it
@@ -821,12 +839,22 @@ impl CaptureSession {
             published,
             target,
             other,
+            also: None,
+            published_replace,
             ctrl_side: 0,
             ctrl_taps: crate::hook::Taps::NONE,
             chord: ChordCapture::default(),
             suspended: true,
             held_refusal: None,
         }
+    }
+
+    /// ⭐ **The capture with one more hotkey in force** — FR-105, stage E124: `taken` is its code and
+    /// set, `refusal` what a press of its main key is told. `None` — nothing more is in force.
+    #[must_use]
+    pub fn also_taken(mut self, taken: Option<(u16, u16)>, refusal: Refusal) -> Self {
+        self.also = taken.map(|taken| (taken, refusal));
+        self
     }
 
     /// **A capture for the pictures and the fitting** (the catalogue of states of the window of the
@@ -839,6 +867,8 @@ impl CaptureSession {
             published: ((NO_HOTKEY_VK, 0), (NO_HOTKEY_VK, 0)),
             target,
             other,
+            also: None,
+            published_replace: (NO_HOTKEY_VK, 0),
             ctrl_side: 0,
             ctrl_taps: crate::hook::Taps::NONE,
             chord: ChordCapture::default(),
@@ -880,11 +910,9 @@ impl CaptureSession {
         if tapped {
             self.held_refusal = None;
 
-            return match self.other {
-                Some(other) if crate::settings::same_main_key(crate::hook::CTRL_ALT_TAP, other) => {
-                    CaptureStep::Refuse(self.taken_by_other())
-                }
-                _ => CaptureStep::CtrlAltTapped,
+            return match self.taken_by(crate::hook::CTRL_ALT_TAP) {
+                Some(refusal) => CaptureStep::Refuse(refusal),
+                None => CaptureStep::CtrlAltTapped,
             };
         }
 
@@ -911,8 +939,23 @@ impl CaptureSession {
     fn taken_by_other(&self) -> Refusal {
         match self.target {
             CaptureTarget::Fix => Refusal::TakenBySwitch,
-            CaptureTarget::Switch => Refusal::TakenByFix,
+            CaptureTarget::Switch | CaptureTarget::Replace => Refusal::TakenByFix,
         }
+    }
+
+    /// **The refusal of `taken`, when another hotkey in force holds its main key** — the other of
+    /// [`Self::arm_for`] first, then the one of [`Self::also_taken`] (FR-105); `None` — it is free.
+    fn taken_by(&self, taken: (u16, u16)) -> Option<Refusal> {
+        if self
+            .other
+            .is_some_and(|other| crate::settings::same_main_key(taken, other))
+        {
+            return Some(self.taken_by_other());
+        }
+
+        self.also
+            .filter(|(also, _)| crate::settings::same_main_key(taken, *also))
+            .map(|(_, refusal)| refusal)
     }
 
     /// One event of this capture without the tap of `Ctrl+Alt` — the lone `Ctrl` of the second key,
@@ -925,12 +968,12 @@ impl CaptureSession {
         }
 
         match self.pair.step(event, time) {
-            CaptureStep::Take(hotkey) => match (hotkey.binding(), self.other) {
-                (Some(taken), Some(other)) if crate::settings::same_main_key(taken, other) => {
-                    CaptureStep::Refuse(self.taken_by_other())
+            CaptureStep::Take(hotkey) => {
+                match hotkey.binding().and_then(|taken| self.taken_by(taken)) {
+                    Some(refusal) => CaptureStep::Refuse(refusal),
+                    None => CaptureStep::Take(hotkey),
                 }
-                _ => CaptureStep::Take(hotkey),
-            },
+            }
             step => step,
         }
     }
@@ -1016,6 +1059,11 @@ impl CaptureSession {
     pub fn published_both(&self) -> ((u16, u16), (u16, u16)) {
         self.published
     }
+
+    /// The third hotkey the callback will be given back when this capture ends (FR-105).
+    pub fn published_replace(&self) -> (u16, u16) {
+        self.published_replace
+    }
 }
 
 /// The three codes of `Ctrl` — the neutral one the queue reports and the two sides.
@@ -1072,5 +1120,7 @@ impl Drop for CaptureSession {
         let (fix, switch) = self.published;
 
         crate::hook::set_hotkeys(fix, switch);
+        // FR-105: and the third, in its own.
+        crate::hook::set_replace_hotkey(self.published_replace);
     }
 }

@@ -17,6 +17,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 #[path = "support/resource_script.rs"]
 mod resource_script;
 
+/// The strings excused from translation while their wave comes (208.236 п. 6).
+#[path = "support/excused.rs"]
+mod excused;
+
 /// The registry of the languages — the tables of the tests read it (stage E108, T-108-2).
 #[path = "support/registry.rs"]
 mod registry;
@@ -6612,7 +6616,8 @@ const FR_94_STRINGS: [(u16, &str, &str); 284] = [
     // 3004 — «вступит в силу после перезапуска» / «takes effect after a restart» — снята
     // задачей Т-31-3 из всех четырнадцати таблиц: решение 99.4, язык действует сразу.
     // Номер оставлен дырой, как 3017..3021, 3023, 3024 и 3056.
-    (settings::IDS_GROUP_HOTKEY, "Горячая клавиша", "Hotkey"),
+    // Stage E124 (208.259): «Горячая клавиша» became «Горячие клавиши» with the third key.
+    (settings::IDS_GROUP_HOTKEY, "Горячие клавиши", "Hotkeys"),
     (settings::IDS_HOTKEY_LABEL, "Клавиша:", "Key:"),
     (settings::IDS_HOTKEY_SET, "Задать", "Set"),
     // ⚠ «Отмена» and not «Отменить» since task Т-23-5: the mock-up of решение 82.6 draws that
@@ -6926,8 +6931,8 @@ const FR_94_STRINGS: [(u16, &str, &str); 284] = [
     ),
     (
         settings::IDS_ABOUT_HELP_5,
-        "Сменить клавишу: Настройки → Горячая клавиша.",
-        "To change the key: Settings → Hotkey.",
+        "Сменить клавишу: Настройки → Горячие клавиши.",
+        "To change the key: Settings → Hotkeys.",
     ),
     // Stage E114, task T-114-2, решение 208.5 (6а): the press over nothing typed and nothing
     // selected switches the layout, and the help says so in its sixth row.
@@ -13343,9 +13348,10 @@ fn a_caption_in_a_script_of_joining_or_stacking_marks_is_drawn_as_one_run() {
         "Thai", "Laoo", "Khmr",
     ];
 
-    const GROUPS: [u16; 6] = [
+    const GROUPS: [u16; 7] = [
         settings::IDS_GROUP_GENERAL,
         settings::IDS_GROUP_HOTKEY,
+        settings::IDS_GROUP_EXTRA_KEYS,
         settings::IDS_GROUP_LAYOUTS,
         settings::IDS_GROUP_EXCLUSIONS,
         settings::IDS_GROUP_DIAGNOSTICS,
@@ -13361,6 +13367,17 @@ fn a_caption_in_a_script_of_joining_or_stacking_marks_is_drawn_as_one_run() {
 
         for id in GROUPS {
             let caption = product.string_of_langid(langid, id);
+
+            // Решение 208.263: the name of «Дополнительные клавиши» stands in English in 64 languages till
+            // the wave of 2.0.0 (the record of `support\excused.rs`) — Latin, spaced rightly; printed,
+            // and checked again once the wave lifts the record.
+            if id == settings::IDS_GROUP_EXTRA_KEYS
+                && let Some(record) =
+                    excused::untranslated(excused::UNTRANSLATED, "IDS_GROUP_EXTRA_KEYS", &tag)
+            {
+                println!("{tag}: {}", excused::untranslated_line(record));
+                continue;
+            }
 
             if settings::caption_takes_tracking(&caption) == one_run {
                 wrong.push(format!(
@@ -13416,7 +13433,7 @@ fn no_layout_name_carries_a_direction_mark_into_the_configuration() {
 
 /// **Т-30-1: the arrow of the help line points the way the script reads.**
 ///
-/// `IDS_ABOUT_HELP_5` names two places in order — «Settings» and then «Hotkey» — and the arrow
+/// `IDS_ABOUT_HELP_5` names two places in order — «Settings» and then «Hotkeys» — and the arrow
 /// between them leads the eye from the first to the second. In a right-to-left line the first
 /// of them stands on the **right**, so the arrow that leads to the second is «←». The rest keep
 /// «→». Nothing else in the tables carries an arrow, so this is the whole of the rule.

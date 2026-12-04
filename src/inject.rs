@@ -594,6 +594,17 @@ impl OnScreen {
     }
 
     /// Code points on the screen — what `N` × `Backspace` takes off (FR-41).
+    /// ⭐ **What stands on the screen when the program knows it as text** — FR-105, stage E124: the
+    /// combination the third key replaces, or the sign it put there. Both counts and the units of
+    /// `units`, as [`Self::as_typed`] counts them over the text of its strokes.
+    pub fn of_text(units: &[u16]) -> Self {
+        Self {
+            characters: chars_in(units),
+            letters: windows_letters_in(units),
+            units: units.len(),
+        }
+    }
+
     pub const fn characters(self) -> usize {
         self.characters
     }
@@ -1941,6 +1952,12 @@ pub fn send_switch_menu_mask() {
 
 /// The menu mask of **the tap of `Ctrl+Alt`** (решение 208.237 п. 2) — on `hook::WM_APP_MENU_MASK`,
 /// the moment both keys of the tap are down: `Alt` is held, whatever the tap then becomes.
+/// ⭐ The menu mask of **the third hotkey** (FR-105) — a combination with `Alt` leaves no lone `Alt`
+/// to the window in front, as the first key's does (task T-93-3).
+pub fn send_replace_menu_mask() {
+    send_menu_mask_of(crate::hook::replace_hotkey().1);
+}
+
 pub fn send_alt_menu_mask() {
     send_menu_mask_of(crate::hook::MOD_ALT);
 }
@@ -2249,6 +2266,17 @@ impl System {
     /// ⭐ The real machine for the keystroke path of the classic console — stage Э96: the switch
     /// to `target` ahead of the packet, and `back` to return to when the packet did not reach the
     /// screen.
+    /// ⭐ **The machine with no layout to switch to** — FR-105, stage E124: the replacement of signs
+    /// puts text on the screen and leaves the layout as it is (step 5 of FR-40 is not the third key's).
+    pub const fn without_switch() -> Self {
+        Self {
+            target: None,
+            back: None,
+            screen: None,
+            field: None,
+        }
+    }
+
     pub const fn for_classic_console(target: LayoutId, back: LayoutId) -> Self {
         Self {
             target: Some(target),
@@ -3405,6 +3433,7 @@ pub fn on_hotkey() -> Option<Replaced> {
         target,
         on_screen,
         back,
+        rendered: _,
         cycle_len,
         beyond_the_model,
     } = take_press()?;
@@ -3519,6 +3548,223 @@ pub fn take_level_refusal() -> bool {
     LEVEL_REFUSED.replace(false)
 }
 
+// ---------------------------------------------------------------------------------------
+// FR-105 — the third key, «Заменить знаки» (stage E124)
+// ---------------------------------------------------------------------------------------
+
+/// ⭐ **What one press of the third key did on the typing-buffer path** — FR-105, stage E124.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SymbolPress {
+    /// The rule at the end of the typing became its sign.
+    Replaced,
+    /// The press right after a replacement put the typing back (п. 3 of the TZ).
+    Undone,
+    /// The typing ends with no rule: nothing was touched.
+    NoRule,
+    /// A rule was there and the window would not take the sign — the classic console, a packet the
+    /// system did not take whole: nothing was changed.
+    Refused,
+}
+
+/// ⭐ **FR-40, steps 3 and 4, for a text the program already holds** — FR-105: `on_screen` is what
+/// stands at the caret and is taken off, `text` the units typed in its place. **No step 5**: `env`
+/// is asked to switch the layout as on every path, and the product hands in
+/// [`System::without_switch`]. The packets are the packets of FR-41 and FR-42 (the field of
+/// [`delivery_in_field`] and the selection by positions of Блокнот included); the keystroke path of
+/// the classic console cannot type a sign and refuses ([`InjectError::KeysCannotRepeat`]) before any
+/// event.
+pub fn replace_text_in(
+    env: &mut impl Environment,
+    on_screen: OnScreen,
+    text: &[u16],
+    delay_ms: u32,
+    delivery: impl Into<Delivery>,
+) -> Result<Replaced, InjectError> {
+    let delivery = delivery_in_field(delivery.into(), env);
+
+    let method = match delivery {
+        Delivery::Keystrokes => return Err(InjectError::KeysCannotRepeat),
+        Delivery::Backspace => ReplacementMethod::Backspace,
+        Delivery::Selection => ReplacementMethod::Selection,
+    };
+    let erased = on_screen.for_delivery(delivery);
+
+    let mut events = vec![INPUT::default(); packet_events(method, erased, text.len())];
+    let built = match build_packet(method, erased, text, &mut events) {
+        Ok(0) => Err(InjectError::EmptyPacket),
+        other => other,
+    };
+
+    let positions =
+        (matches!(delivery, Delivery::Selection) && env.selects_only()).then(|| on_screen.units());
+
+    // Steps 3 and 4 of FR-40, as [`run_steps`] has them — and nothing after them: no switch.
+    let outcome = built.map(|len| {
+        let (released, release) = release_held(env, delay_ms);
+        let replacement = deliver(env, &events[..len], erased, positions, delay_ms);
+
+        Replaced {
+            erased,
+            typed: text.len(),
+            released,
+            release,
+            replacement,
+        }
+    });
+
+    crate::buffer::zero_slice(&mut events);
+
+    outcome
+}
+
+/// The rule at the end of the typing, taken under one borrow of the buffer — FR-105: the sign, and
+/// the units that stand on the screen for the strokes of its combination.
+struct SymbolTail {
+    sign: &'static str,
+    original: Vec<u16>,
+}
+
+impl Drop for SymbolTail {
+    /// SEC-02: the copy of what was typed goes back zeroed.
+    fn drop(&mut self) {
+        crate::buffer::zero_slice(&mut self.original);
+    }
+}
+
+/// **The rule the typing ends with** — FR-105 with п. 4 of the TZ of E124 ([`crate::symbols::
+/// tail_of_strokes`]). The text is read as it stands on the screen: as typed, or — after a press of
+/// the first key — in the layout that press put it into ([`showing`], the reading of
+/// [`take_press`]); then in en-US — the layout of the cache, or the table of FR-25 when the session
+/// has none. `None` — no buffer, an empty one, or no rule.
+fn take_symbol_tail() -> Option<SymbolTail> {
+    crate::buffer::with(|recorder| {
+        let mut strokes = vec![Keystroke::default(); recorder.len()];
+        let live = recorder.keystrokes(&mut strokes).unwrap_or(0);
+        strokes.truncate(live);
+
+        let found = (|| {
+            let cache = recorder.cache();
+            let showing_map = cache.and_then(|cache| {
+                let cycle = cycle_of_cache(cache)?;
+                let origin = strokes.first()?.layout();
+                let previous = showing(
+                    &cycle,
+                    origin,
+                    recorder.cycle_position(),
+                    recorder.in_conversion(),
+                )?;
+                cache.get(previous)
+            });
+            let latin = cache
+                .and_then(|cache| cache.get(convert::FALLBACK_US).cloned())
+                .or_else(|| convert::fallback_map(convert::FALLBACK_US))?;
+
+            let tail = crate::symbols::tail_of_strokes(&strokes, showing_map, &latin)?;
+            let matched = &strokes[strokes.len() - tail.strokes..];
+
+            let original = match showing_map {
+                Some(map) => {
+                    let mut units = vec![0u16; convert::max_units(matched.len())];
+                    let len = convert::convert_strokes(matched, map, &mut units).ok()?;
+                    units.truncate(len);
+                    units
+                }
+                None => matched
+                    .iter()
+                    .filter(|stroke| !stroke.is_dead())
+                    .flat_map(|stroke| stroke.produced().units().to_vec())
+                    .collect(),
+            };
+
+            Some(SymbolTail {
+                sign: tail.sign,
+                original,
+            })
+        })();
+
+        crate::buffer::zero_slice(&mut strokes);
+        found
+    })
+    .flatten()
+}
+
+/// The name the journal records a press of the third key the keystroke path refused under (a classic
+/// console, a viewer of AnyDesk or RustDesk) — a fact and no value (SEC-01, SEC-07).
+const SYMBOLS_REFUSED_BY_KEYS: &str = "symbol replacement refused (keystroke path)";
+
+/// ⭐ **The third key on the typing-buffer path** — FR-105, stage E124; what `app::window_proc` calls
+/// with `hook::WM_APP_REPLACE_KEY` when there is no selection to take.
+///
+/// * **Right after a replacement** ([`crate::buffer::SymbolUndo`]) — the sign is taken off and the
+///   typing put back: [`SymbolPress::Undone`] (п. 3, «как FR-33 у перевода»).
+/// * **A rule at the end of the typing** — its combination is taken off the screen and the sign typed
+///   in its place, by the packet of FR-41 or FR-42 (FR-42а's choice, FR-44's pace); **the layout is
+///   not switched**. Then the ring is flushed — its strokes no longer describe the screen — and the
+///   replacement is remembered for the next press: [`SymbolPress::Replaced`].
+/// * **No rule** — nothing is sent: [`SymbolPress::NoRule`].
+/// * **The keystroke path** — the classic console (`KEYEVENTF_UNICODE` does not reach it, stage Э96) and
+///   the viewers of AnyDesk and RustDesk (stage Э122) — cannot take a sign; and a packet the system did
+///   not take whole changed nothing: [`SymbolPress::Refused`] (п. 5 of the TZ, data — T-124-5).
+///
+/// Nothing of the text reaches the journal (§9): a refusal is a name and nothing beside it.
+pub fn on_replace_key() -> SymbolPress {
+    let delivery = effective_method(replacement_method());
+    let delay_ms = inter_event_delay_ms();
+
+    if let Some(mut undo) = crate::buffer::with(crate::buffer::Recorder::take_symbol_undo).flatten()
+    {
+        let result = replace_text_in(
+            &mut System::without_switch(),
+            OnScreen::of_text(undo.sign()),
+            undo.original(),
+            delay_ms,
+            delivery,
+        );
+        crate::buffer::zero_slice(core::slice::from_mut(&mut undo));
+
+        return match result {
+            Ok(replaced) if replaced.reached_the_screen() => SymbolPress::Undone,
+            _ => SymbolPress::Refused,
+        };
+    }
+
+    let Some(tail) = take_symbol_tail() else {
+        return SymbolPress::NoRule;
+    };
+
+    let mut sign: Vec<u16> = tail.sign.encode_utf16().collect();
+    let result = replace_text_in(
+        &mut System::without_switch(),
+        OnScreen::of_text(&tail.original),
+        &sign,
+        delay_ms,
+        delivery,
+    );
+
+    let press = match result {
+        Ok(replaced) if replaced.reached_the_screen() => {
+            crate::buffer::with(|recorder| {
+                recorder.reset();
+                if let Some(undo) = crate::buffer::SymbolUndo::new(&sign, &tail.original) {
+                    recorder.set_symbol_undo(undo);
+                }
+            });
+            SymbolPress::Replaced
+        }
+        Err(InjectError::KeysCannotRepeat) => {
+            crate::diag::record(
+                crate::diag::Operation::from_name(SYMBOLS_REFUSED_BY_KEYS),
+                crate::diag::OsCode::NONE,
+            );
+            SymbolPress::Refused
+        }
+        _ => SymbolPress::Refused,
+    };
+
+    crate::buffer::zero_slice(&mut sign);
+    press
+}
+
 /// **What one press leaves behind in the typing buffer** — the last row of FR-10 and the position
 /// counter of FR-32.
 ///
@@ -3544,6 +3790,13 @@ pub fn note_press(outcome: Option<&Replaced>, cycle_len: usize) {
         return;
     }
 
+    note_conversion_done(cycle_len);
+}
+
+/// **The bookkeeping of a conversion that reached the screen** — the body of [`note_press`], and
+/// since stage E126 of the press in a field of this program too ([`note_own_field_press`]): one
+/// body, so that the two roads cannot come to differ on the last row of FR-10 or on FR-32.
+fn note_conversion_done(cycle_len: usize) {
     crate::buffer::with(|recorder| {
         // The last row of the FR-10 table, as module `buffer` describes it: the session is
         // marked converted and the buffer is deliberately **not** flushed, so that FR-32 can
@@ -3579,6 +3832,10 @@ struct Press {
     /// the first. The keystroke path switches back to it when its packet did not reach the screen
     /// (Н12, decision 127.3); the other paths never read it.
     back: LayoutId,
+    /// ⭐ Stage E126: whether `back` is the layout of a previous press's rendering (`true`) or the
+    /// layout the run was typed in (`false`) — what a field of this program is checked against
+    /// ([`own_field_press`]); the other paths never read it.
+    rendered: bool,
     /// How many layouts the cycle walks, so that the counter can be advanced by the same number
     /// the target was chosen with.
     cycle_len: usize,
@@ -3686,10 +3943,134 @@ fn take_press() -> Option<Press> {
             on_screen,
             // Stage Э96: the layout the text on the screen is in — see `Press::back`.
             back: previous.unwrap_or(origin),
+            rendered: previous.is_some(),
             cycle_len: cycle.len(),
         })
     })
     .flatten()
+}
+
+// ---------------------------------------------------------------------------------------
+// ⭐ Stage E126 — a word typed in a text field of this program
+// ---------------------------------------------------------------------------------------
+
+/// ⭐ **A press over a word typed in a text field of this program** — stage E126 (обращение
+/// VT82G5SH, решение 208.262 (3)): what the UI thread needs to put the word right in the field
+/// itself, with no `Backspace`, no packet and no clipboard ([`crate::own_field`]).
+///
+/// The same strokes, the same target and the same [`convert::convert_strokes`] as [`on_hotkey`] —
+/// one [`take_press`] — so the field gets the word a window of another program would get, and a
+/// second press gives the run back (FR-26, FR-32, FR-33). Only the delivery differs.
+pub struct OwnTyped {
+    /// What stands left of the caret now: the run as typed on the first press, the previous press's
+    /// rendering from the second on (FR-32). The field is checked against it, and it is what is
+    /// taken off.
+    pub shown: Vec<u16>,
+    /// What goes in its place — the strokes rendered into `target`.
+    pub text: Vec<u16>,
+    /// The layout `text` is in — step 5 of FR-40 switches the window to it.
+    pub target: LayoutId,
+    /// How many layouts the cycle walks — FR-32, for [`note_own_field_press`].
+    pub cycle_len: usize,
+    /// How many strokes the run held: the press is noted only over the same run.
+    pub strokes: usize,
+}
+
+impl Drop for OwnTyped {
+    /// SEC-01, SEC-02: both copies of the user's word go back to the allocator as zeroes.
+    fn drop(&mut self) {
+        crate::buffer::zero_slice(&mut self.shown);
+        crate::buffer::zero_slice(&mut self.text);
+    }
+}
+
+/// ⭐ **The typing buffer's half of a press in a field of this program** — stage E126. `None` when
+/// there is no word to convert ([`take_press`]'s refusals) and when a stroke of the run is beyond
+/// the model of the target (stage E107, T-107-6 (г)): that press is left to [`on_hotkey`], which
+/// refuses it with its tone and its line of the journal, sending nothing.
+///
+/// Input thread, in its message loop, like [`on_hotkey`]; nothing is sent and nothing is waited for.
+pub fn own_field_press() -> Option<OwnTyped> {
+    let Press {
+        mut strokes,
+        target,
+        back,
+        rendered,
+        cycle_len,
+        beyond_the_model,
+        ..
+    } = take_press()?;
+
+    let typed = if beyond_the_model {
+        None
+    } else {
+        let shown = if rendered {
+            // From the second press on the screen holds the previous press's rendering (FR-32).
+            crate::buffer::with(|recorder| {
+                recorder
+                    .cache()
+                    .and_then(|cache| cache.get(back))
+                    .and_then(|previous| render(&strokes, previous))
+            })
+            .flatten()
+        } else {
+            // The run as the user typed it — the text `OnScreen::as_typed` counts.
+            Some(
+                strokes
+                    .iter()
+                    .filter(|stroke| !stroke.is_dead())
+                    .flat_map(|stroke| stroke.produced().units().to_vec())
+                    .collect(),
+            )
+        };
+        match (shown, render(&strokes, &target)) {
+            (Some(shown), Some(text)) => Some(OwnTyped {
+                shown,
+                text,
+                target: target.layout(),
+                cycle_len,
+                strokes: strokes.len(),
+            }),
+            (shown, text) => {
+                for mut copy in [shown, text].into_iter().flatten() {
+                    crate::buffer::zero_slice(&mut copy);
+                }
+                None
+            }
+        }
+    };
+
+    // SEC-01, SEC-02 — the copy of the strokes, as in `on_hotkey`.
+    crate::buffer::zero_slice(&mut strokes);
+    typed
+}
+
+/// `strokes` rendered into `map` by [`convert::convert_strokes`], cut to what was written.
+fn render(strokes: &[Keystroke], map: &LayoutMap) -> Option<Vec<u16>> {
+    let mut text = vec![0u16; convert::max_units(strokes.len())];
+    match convert::convert_strokes(strokes, map, &mut text) {
+        Ok(len) => {
+            // What is cut off was never written: zeroes.
+            text.truncate(len);
+            Some(text)
+        }
+        Err(_) => {
+            crate::buffer::zero_slice(&mut text);
+            None
+        }
+    }
+}
+
+/// ⭐ **The press in a field of this program reached the field** — stage E126: the last row of FR-10
+/// and FR-32, the bookkeeping of [`note_press`] ([`note_conversion_done`]), when the run is still the
+/// one the press converted (`strokes` of them). Answers whether it was noted; a run that changed in
+/// between — a key typed after the press and before the field was put right — is not.
+pub fn note_own_field_press(cycle_len: usize, strokes: usize) -> bool {
+    if crate::buffer::len() != strokes {
+        return false;
+    }
+    note_conversion_done(cycle_len);
+    true
 }
 
 /// **The cycle of section 4.4 for the layouts a cache holds** — the participating layouts of FR-35

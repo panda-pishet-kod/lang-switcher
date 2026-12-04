@@ -951,6 +951,61 @@ pub fn switch_key_outcome(
     buffer_path_outcome(PressAct::Switch, || false, switch)
 }
 
+/// ⭐ **Where a press of the third key, «Заменить знаки», goes** — FR-105, stage E124. See
+/// [`replace_key_act`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplaceAct {
+    /// Nothing and no tone — an excluded process (FR-84, as the first key), a password field or a
+    /// field whose verdict is on its way (FR-71, «молча, как перевод»), no buffer on this thread.
+    Nothing,
+    /// The typing: the rule it ends with, or the replacement just made put back.
+    Tail,
+    /// Nothing typed and nothing to put back: the selection path of FR-60, the third key's plan.
+    Selection,
+}
+
+/// ⭐ **The fork of a press of the third key** — FR-105, п. 3 and п. 5 of the TZ of E124: a pure
+/// function of what the input window reads. `tail_is_empty` — the buffer holds no stroke and no
+/// replacement to put back.
+pub const fn replace_key_act(
+    buffered: bool,
+    tail_is_empty: bool,
+    field: crate::guard::Field,
+    excluded: bool,
+) -> ReplaceAct {
+    if excluded || !buffered {
+        return ReplaceAct::Nothing;
+    }
+
+    match field {
+        crate::guard::Field::Password | crate::guard::Field::Pending => ReplaceAct::Nothing,
+        crate::guard::Field::Ordinary | crate::guard::Field::Undetermined if tail_is_empty => {
+            ReplaceAct::Selection
+        }
+        crate::guard::Field::Ordinary | crate::guard::Field::Undetermined => ReplaceAct::Tail,
+    }
+}
+
+/// ⭐ **The tone of a press of the third key on the typing path** — FR-100: text changed — «чк-чк»;
+/// no rule, or a window that would not take the sign — the knock of a refusal (Э49, п. 3 of the TZ).
+pub const fn replace_key_press(press: crate::inject::SymbolPress) -> Press {
+    match press {
+        crate::inject::SymbolPress::Replaced | crate::inject::SymbolPress::Undone => {
+            Press::Replaced
+        }
+        crate::inject::SymbolPress::NoRule | crate::inject::SymbolPress::Refused => Press::Refused,
+    }
+}
+
+/// **The tone of a press the selection path answers itself** — a conversion, FR-100 (Т-21-5); and,
+/// FR-105, a press of the third key, replaced or not.
+pub const fn selection_press(outcome: crate::selection::Outcome) -> Press {
+    match outcome {
+        crate::selection::Outcome::SymbolsDone { replaced: false } => Press::Refused,
+        _ => Press::Replaced,
+    }
+}
+
 /// **The fork of a press on the typing-buffer path** — stage E114, task T-114-1, решения 208.5 и
 /// 208.5а. A pure function of what the input window reads, so the whole rule is a table a test walks.
 ///
@@ -3181,6 +3236,13 @@ pub fn publish_configuration(config: &settings::Config) {
 
     crate::hook::set_hotkeys(fix, switch);
 
+    // ⭐ **FR-105, stage E124 — the third key, «Заменить знаки»**: `[replace_hotkey]` while its switch
+    // is on, `(0, 0)` while it is off (the default), for no key, for a key that is no good and for one
+    // whose main key the first or the second holds (`Config::replace_binding`). Off, the word is zero
+    // and the callback compares nothing more than in 1.9.0.
+    let replace = config.replace_binding().unwrap_or((0, 0));
+    crate::hook::set_replace_hotkey(replace);
+
     // ⭐ **Task T-95-6, решение 159.25.** The shortcut of the sticky keys of Windows — five presses
     // of `Shift` — follows the hotkey just published: off while it is the double press of `Shift`
     // (two pairs, forth and back, and the capital after them make five), given back for any other.
@@ -3189,7 +3251,9 @@ pub fn publish_configuration(config: &settings::Config) {
     // Решение 208.228: the double press of either key (§2 п. 5 of the design).
     let double_tap = |set: u16| set & crate::hook::DOUBLE_TAP != 0;
     crate::sticky::follow_hotkey(
-        binding.is_some_and(|(_, modifiers)| double_tap(modifiers)) || double_tap(switch.1),
+        binding.is_some_and(|(_, modifiers)| double_tap(modifiers))
+            || double_tap(switch.1)
+            || double_tap(replace.1),
     );
 
     // Section `[replacement]` of section 7 — FR-42 and FR-44, task T-04-2. This is the only
@@ -3652,6 +3716,21 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
 
+        // ⭐ Stage E126: a press in a text field of this thread, handed over by the input thread
+        // (`own_field::press`), and the timer that waits for the keys still in the queue. Answered
+        // only at the UI window (SEC-05); a forged message finds an empty slot.
+        crate::own_field::WM_APP_OWN_FIELD if is_ui_window(hwnd) => {
+            crate::own_field::on_message(hwnd);
+
+            LRESULT(0)
+        }
+
+        WM_TIMER if wparam.0 == crate::own_field::OWN_FIELD_TIMER_ID && is_ui_window(hwnd) => {
+            crate::own_field::on_tick(hwnd);
+
+            LRESULT(0)
+        }
+
         // Tasks T-01-4 and T-03-1. Two modules get their look at the message next, because
         // between them they own values that cannot be written as a `match` arm here: one of
         // the tray's is only known at run time (`RegisterWindowMessage`), and the hook's are
@@ -3949,7 +4028,18 @@ unsafe extern "system" fn window_proc(
                 let _ = post_to(Role::Ui, sound_message_for(late_press(took)));
             }
 
-            if (hotkey || handed_back) && !(hotkey && crate::selection::wants_selection_path()) {
+            // ⭐ **Stage E126 (обращение VT82G5SH, решение 208.262 (3)) — a text field of this program
+            // in front takes the press by a road of its own**, before either of the two below: the
+            // UI thread puts the field right itself, with no `Ctrl+C`, no clipboard and no packet
+            // (`own_field`). Asked first, so the seventh reason of FR-60 is not counted for a field it
+            // no longer concerns; `false` — no such field, or nothing it could hand over — leaves the
+            // press to the roads below exactly as they were. The input window only (SEC-05).
+            let own_field = hotkey && is_input_window(hwnd) && crate::own_field::press();
+
+            if (hotkey || handed_back)
+                && !own_field
+                && !(hotkey && crate::selection::wants_selection_path())
+            {
                 // ⚠ **FR-100, task Т-21-5 — the answer is not made here.** This is the input
                 // thread, whose budget NFR-09 puts at thirty milliseconds for the whole of a
                 // replacement, and section 6.1 gives the process's slow work to the UI thread.
@@ -4048,6 +4138,55 @@ unsafe extern "system" fn window_proc(
                 if let Some(press) =
                     switch_key_outcome(excluded, crate::inject::switch_on_empty_press)
                 {
+                    let _ = post_to(Role::Ui, sound_message_for(press));
+                }
+            }
+
+            // ⭐ **Stage E126 — the answer of a field of this program** (`own_field::finish`): the
+            // bookkeeping of FR-10 and FR-32, the switch of step 5 and the tone of FR-100 — after the
+            // field was put right by its own thread. The input window only (SEC-05): a forged message
+            // finds no answer and does nothing.
+            if message == crate::own_field::WM_APP_OWN_FIELD_DONE
+                && is_input_window(hwnd)
+                && let Some(press) = crate::own_field::finish()
+            {
+                let _ = post_to(Role::Ui, sound_message_for(press));
+            }
+
+            // ⭐ **FR-105, stage E124 — the third hotkey, «Заменить знаки».** The callback recognised it,
+            // suppressed it (or, a tap, passed it on) and posted `hook::WM_APP_REPLACE_KEY`. The menu
+            // mask first, while `Alt` is still held; a late verdict of the first key still waiting is
+            // answered as every press answers it. Then the fork of `replace_key_act`: the typing (the
+            // rule it ends with, or the replacement just made put back), or — nothing typed — the
+            // selection path with the third key's plan, which answers the press itself; an excluded
+            // process and a password field: nothing, and no tone. The layout is never switched.
+            // SEC-05: the input window only, as every press.
+            if message == crate::hook::WM_APP_REPLACE_KEY && is_input_window(hwnd) {
+                crate::inject::send_replace_menu_mask();
+
+                if let Some(took) = crate::inject::settle_late_verdict_now() {
+                    let _ = set_late_verdict_timer(false);
+                    let _ = post_to(Role::Ui, sound_message_for(late_press(took)));
+                }
+
+                let (field, excluded) = crate::guard::state_now();
+                let tail_is_empty = crate::buffer::is_empty() && !crate::buffer::has_symbol_undo();
+
+                let tail = match replace_key_act(
+                    crate::buffer::is_installed(),
+                    tail_is_empty,
+                    field,
+                    excluded,
+                ) {
+                    ReplaceAct::Nothing => false,
+                    ReplaceAct::Tail => true,
+                    // Not taken (FR-65 off, a console or a viewer, our own window): the typing,
+                    // which is empty — the knock of a refusal.
+                    ReplaceAct::Selection => !crate::selection::wants_symbols_selection_path(),
+                };
+
+                if tail {
+                    let press = replace_key_press(crate::inject::on_replace_key());
                     let _ = post_to(Role::Ui, sound_message_for(press));
                 }
             }
@@ -4290,7 +4429,10 @@ unsafe extern "system" fn window_proc(
                     // what it did — which is why exactly one tone comes out of one press.
                     //
                     // Sounded straight rather than posted: this already **is** the UI thread.
-                    sound_press(Press::Replaced);
+                    //
+                    // ⭐ FR-105: a press of the third key ends here too, replaced or not — «ничего не
+                    // подошло — тон отказа (Э49)» ([`selection_press`]).
+                    sound_press(selection_press(outcome));
                 }
             }
 
