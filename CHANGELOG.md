@@ -32,6 +32,9 @@ page. Dates are the days the releases were published (UTC).
   with milliseconds. A loop cannot flood it (repeats fold, at most one line a second per operation after the first
   twenty, a storm stops writing until a minute of quiet); two files of 256 KB, at most 512 KB, 7 days. A letter to
   the author attaches its tail.
+- Converting selected text in a busy browser no longer pastes your old clipboard instead of the conversion: the
+  program now gives your clipboard back once the application has read the paste (at most 1.5 s), not after a fixed
+  200 ms that a page with heavy scripts could outlast. Your clipboard still always comes back.
 
 ## 1.9.0 — 2026-11-27
 

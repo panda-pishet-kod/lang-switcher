@@ -1615,6 +1615,231 @@ pub fn restore_after(
     restore(owner, snapshot)
 }
 
+// ---------------------------------------------------------------------------------------
+// ⭐ Stage E125, решение 208.275 — step 8 waits for the paste to read (SPEC §10 №27)
+// ---------------------------------------------------------------------------------------
+
+/// The longest step 8 waits for the application to read what step 6 wrote — «потолок ~1,5 с,
+/// дальше — как сейчас» (решение 208.275). A delay of section 7 longer than this is the ceiling
+/// instead.
+pub const PASTE_READ_CEILING: Duration = Duration::from_millis(1500);
+
+/// After the application closed the clipboard it read, this much quiet before the snapshot goes
+/// back: Chromium reads the list of formats and then the text, in two opens a few milliseconds
+/// apart.
+pub const PASTE_READ_QUIET: Duration = Duration::from_millis(100);
+
+/// How long one nap of the wait is — the read of a browser holds the clipboard open for 5 to
+/// 10 ms (the witness of stage E125); a read the naps miss costs the ceiling, never the paste.
+pub const PASTE_READ_NAP: Duration = Duration::from_millis(1);
+
+/// The journal name of a step 8 that did not see the application read and put the snapshot back
+/// at [`PASTE_READ_CEILING`] — stage E125. A name and nothing else (SEC-07).
+pub const PASTE_READ_NOT_SEEN: &str = "paste read not seen, restored at the ceiling";
+
+/// What the wait of step 8 asks the machine — a seam, so that a test can play any application
+/// against it with a clock of its own.
+pub trait PasteLooks {
+    /// The window holding the clipboard open now and the process it belongs to, or `None`.
+    fn opener(&mut self) -> Option<(usize, u32)>;
+    /// Time since the paste.
+    fn elapsed(&mut self) -> Duration;
+    /// One nap between two looks.
+    fn nap(&mut self);
+}
+
+/// How the wait of step 8 ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteRead {
+    /// The application read and closed the clipboard; the snapshot may go back now.
+    Seen,
+    /// No read was seen by [`PASTE_READ_CEILING`]: the snapshot goes back all the same (FR-64).
+    Ceiling,
+}
+
+/// **The wait of step 8 since stage E125** (решение 208.275, SPEC §10 №27): the snapshot goes back
+/// when the application the `Ctrl+V` of step 6 went to — the process `reader` — has opened the
+/// clipboard and closed it again and [`PASTE_READ_QUIET`] has passed, but **never before
+/// `at_least`** (the delay of section 7, as before this stage) and **never after `ceiling`**.
+///
+/// Before this stage step 8 waited `at_least` and nothing else, and an application slower than
+/// that — a browser whose page keeps its main thread busy — read the user's old clipboard back
+/// instead of the conversion: measured in Opera, 9 presses of 60, every one of them a read
+/// 263–845 ms after the write, after the restore at 200–300 ms.
+///
+/// Only `reader` counts: the history of the clipboard (`svchost`), the clipboard service of a
+/// virtual machine and every other reader see the conversion too, and none of them is the paste.
+/// Opens of this program's own window `own` do not count either. A read the looks miss — an
+/// open shorter than a nap — costs the ceiling and nothing else: FR-64 is never weakened, the
+/// snapshot always goes back.
+pub fn wait_for_paste_read(
+    looks: &mut impl PasteLooks,
+    reader: u32,
+    own: usize,
+    at_least: Duration,
+    ceiling: Duration,
+) -> PasteRead {
+    let ceiling = ceiling.max(at_least);
+    let mut read_open = false;
+    let mut closed_at: Option<Duration> = None;
+
+    loop {
+        let now = looks.elapsed();
+        let by_reader = looks
+            .opener()
+            .is_some_and(|(window, process)| window != own && process == reader);
+
+        if by_reader {
+            read_open = true;
+            closed_at = None;
+        } else if read_open && closed_at.is_none() {
+            closed_at = Some(now);
+        }
+
+        if now >= at_least
+            && closed_at.is_some_and(|closed| now.saturating_sub(closed) >= PASTE_READ_QUIET)
+        {
+            return PasteRead::Seen;
+        }
+        if now >= ceiling {
+            return PasteRead::Ceiling;
+        }
+
+        looks.nap();
+    }
+}
+
+/// The machine's own looks: `GetOpenClipboardWindow` and the clock, sent messages let through
+/// between naps for the reason [`wait_for_change`] gives (task T-76-1).
+struct LiveLooks {
+    started: Instant,
+    /// A waitable timer of high resolution for the naps: `Sleep(1)` sleeps a tick of the system clock,
+    /// 15.6 ms on most machines, and the read of a browser holds the clipboard open for 5 to 10 ms.
+    /// `None` where Windows will not make one (before Windows 10 1803) — the naps are `Sleep`.
+    timer: Option<windows::Win32::Foundation::HANDLE>,
+}
+
+impl LiveLooks {
+    fn new() -> Self {
+        use windows::Win32::System::Threading::{
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, TIMER_ALL_ACCESS,
+        };
+        // SAFETY: no attributes, no name; the handle is closed in `Drop`.
+        let timer = unsafe {
+            CreateWaitableTimerExW(
+                None,
+                windows::core::PCWSTR::null(),
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                TIMER_ALL_ACCESS.0,
+            )
+        }
+        .ok();
+        Self {
+            started: Instant::now(),
+            timer,
+        }
+    }
+}
+
+impl Drop for LiveLooks {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            // SAFETY: the handle of `new`, closed once.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(timer) };
+        }
+    }
+}
+
+impl PasteLooks for LiveLooks {
+    fn opener(&mut self) -> Option<(usize, u32)> {
+        use windows::Win32::System::DataExchange::GetOpenClipboardWindow;
+        // SAFETY: no arguments; the answer is a handle, or an error when nobody holds the clipboard.
+        let window = unsafe { GetOpenClipboardWindow() }.ok()?;
+        if window.0.is_null() {
+            return None;
+        }
+        let mut process = 0u32;
+        // SAFETY: a window handle the system just named and a local to write into.
+        unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+        (process != 0).then_some((window.0 as usize, process))
+    }
+
+    fn elapsed(&mut self) -> Duration {
+        self.started.elapsed()
+    }
+
+    fn nap(&mut self) {
+        let_sent_messages_through();
+        let due = -i64::try_from(PASTE_READ_NAP.as_nanos() / 100).unwrap_or(10_000);
+        // SAFETY: the timer of `new`, a due time of this frame; no completion routine.
+        let armed = self.timer.is_some_and(|timer| unsafe {
+            windows::Win32::System::Threading::SetWaitableTimer(
+                timer,
+                &raw const due,
+                0,
+                None,
+                None,
+                false,
+            )
+            .is_ok()
+        });
+        match self.timer {
+            // SAFETY: the armed timer of `new`; the wait is bounded.
+            Some(timer) if armed => unsafe {
+                let _ = windows::Win32::System::Threading::WaitForSingleObject(timer, 20);
+            },
+            _ => sleep(PASTE_READ_NAP),
+        }
+    }
+}
+
+/// The process of the window in front — the one a `Ctrl+V` sent now goes to.
+fn foreground_process() -> Option<u32> {
+    // SAFETY: no arguments; the answer is a handle or null.
+    let window = unsafe { GetForegroundWindow() };
+    if window.0.is_null() {
+        return None;
+    }
+    let mut process = 0u32;
+    // SAFETY: a window handle the system just named and a local to write into.
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    (process != 0).then_some(process)
+}
+
+/// **Step 8 after a paste, since stage E125**: [`restore_after`] with the wait of
+/// [`wait_for_paste_read`] in place of its plain delay — `reader` is the process the `Ctrl+V`
+/// went to. Everything after the wait is [`restore_after`]'s: the gate of П-5, then the restore.
+pub fn restore_after_paste(
+    owner: HWND,
+    snapshot: &Snapshot,
+    delay: Duration,
+    answer: ProbeAnswer,
+    reader: u32,
+) -> Result<Restored, ClipboardError> {
+    require_blocking_thread()?;
+
+    let mut looks = LiveLooks::new();
+    let read = wait_for_paste_read(
+        &mut looks,
+        reader,
+        owner.0 as usize,
+        delay,
+        PASTE_READ_CEILING,
+    );
+    if read == PasteRead::Ceiling {
+        crate::diag::record(
+            crate::diag::Operation::from_name(PASTE_READ_NOT_SEEN),
+            crate::diag::OsCode::NONE,
+        );
+    }
+
+    if !restore_is_due(sequence_number(), answer) {
+        return Ok(Restored::default());
+    }
+
+    restore(owner, snapshot)
+}
+
 /// Whether step 8 may still write — **the note to step 8 of §4.7, decision П-5**.
 ///
 /// `current` is the clipboard sequence number as it stands when the delay of step 8 has run out.
@@ -4288,6 +4513,10 @@ struct Machine {
     /// How long step 3 waited for the answer to `Ctrl+C`, timed by `diag` — stage E125, the line
     /// of the press.
     copy_wait: crate::diag::Millis,
+    /// The process the `Ctrl+V` of step 6 went to, once the system took the chord whole — stage E125,
+    /// решение 208.275: step 8 waits for it to read ([`restore_after_paste`]). `None` — no paste was
+    /// sent, and step 8 is the plain delay of [`restore_after`].
+    reader: Option<u32>,
 }
 
 impl Path for Machine {
@@ -4332,7 +4561,12 @@ impl Path for Machine {
     }
 
     fn paste(&mut self) -> Dispatched {
-        crate::inject::dispatch(&paste_chord(), self.delay_ms)
+        let reader = foreground_process();
+        let dispatched = crate::inject::dispatch(&paste_chord(), self.delay_ms);
+        if chord_delivered(dispatched) {
+            self.reader = reader;
+        }
+        dispatched
     }
 
     fn switch(&mut self, target: LayoutId) {
@@ -4347,7 +4581,12 @@ impl Path for Machine {
         // refused, this module counts the refusals of FR-62, and there is nothing a caller could
         // do with the answer that it is not already doing. What must not happen is an early
         // return that skips this, and there is none — this is the whole body.
-        let _ = restore_after(self.owner, snapshot, self.restore_delay, answer);
+        let _ = match self.reader {
+            Some(reader) => {
+                restore_after_paste(self.owner, snapshot, self.restore_delay, answer, reader)
+            }
+            None => restore_after(self.owner, snapshot, self.restore_delay, answer),
+        };
     }
 
     fn reclaim_clipboard(&mut self, snapshot: &Snapshot) {
@@ -4859,6 +5098,7 @@ pub fn handle_selection_message(hwnd: HWND, message: u32) -> Option<Outcome> {
         restore_delay: plan.restore_delay,
         timeout: plan.timeout,
         copy_wait: crate::diag::Millis::NONE,
+        reader: None,
     };
 
     let restores_before = (
