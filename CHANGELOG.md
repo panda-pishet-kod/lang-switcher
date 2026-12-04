@@ -4,6 +4,13 @@ Every published version of Lang Switcher, newest first. The full text of each re
 SHA-256, what was measured and what was not — is on the [Releases](https://github.com/panda-pishet-kod/lang-switcher/releases)
 page. Dates are the days the releases were published (UTC).
 
+## 2.0.0 — не выпущено
+
+- «Keep a journal» now keeps it on disk (off by default): program events only —
+  start and exit, an abnormal end of the previous run, the place of a crash, sleep and wake, the keyboard hook put
+  back, one line per conversion of a selection with milliseconds; a week is kept, at most 2 MB. A letter to the author
+  attaches the tail of the file.
+
 ## 1.9.0 — 2026-11-27
 
 *The author's cards.*

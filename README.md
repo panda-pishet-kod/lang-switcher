@@ -214,6 +214,12 @@ the details, and how to report a vulnerability, are in [SECURITY.md](SECURITY.md
 Your keystrokes are **never** written to disk — not to the log, not to the settings, not to
 temporary files. In a password field the program keeps no record of your keys at all.
 
+The program's journal on disk is off by default; the «Keep a journal» box of the settings switches it on.
+When on, it writes only program events to `%APPDATA%\Lang_Switcher\diag.log`: start and exit,
+«the previous run ended abnormally», the place of a crash, sleep and wake, the keyboard hook put back, the steps
+of converting a selection with milliseconds. No key, character, window or program name is in it. A week is kept —
+older entries delete themselves; an ordinary day is about 7 KB, and the file never grows past 2 MB.
+
 **Why the program asks Windows for `uiAccess`.** Windows does not let an ordinary program see the
 keys typed into the window of a program run as administrator, or type into it. The `uiAccess` flag
 of the program's manifest lifts that wall for the keyboard hook and for the keys the program types,
