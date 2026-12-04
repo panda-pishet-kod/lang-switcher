@@ -35,7 +35,8 @@ use crate::settings::{
 use crate::theme::ThemeSetting;
 use crate::ui::host::{self, Content, Reply};
 use crate::ui::scene::{
-    Art, Brand, ButtonKind, Event, FieldKind, ListItem, Node, Role, Surface, Window, WindowKind,
+    Art, Brand, ButtonKind, Event, FieldKind, LINK_BEGIN, LINK_END, ListItem, Node, Role, Surface,
+    Window, WindowKind,
 };
 use crate::ui::windows::tray_menu;
 use ::windows::Win32::Foundation::HWND;
@@ -93,6 +94,18 @@ pub enum Id {
     CtrlWarnSet,
     /// «Выбрать другую клавишу» of the warning.
     CtrlWarnOther,
+    /// ⭐ The switch of the third key, «Заменить знаки» (FR-105, stage E124).
+    ReplaceOn,
+    /// The field of the third key.
+    ReplaceKey,
+    /// «Задать» beside it.
+    ReplaceKeySet,
+    /// «Какие знаки заменяются» — the link to the page of the site (208.259 п. 2).
+    ReplaceLink,
+    /// «Всё равно включить» of the warning of turning it on.
+    ReplaceWarnOn,
+    /// «Не включать» of the warning.
+    ReplaceWarnOff,
 }
 
 /// The name of the author's site under the sections, as in «О программе» and «От автора»: the host
@@ -184,6 +197,10 @@ pub struct Settings {
     /// ⭐ **The tap of `Ctrl+Alt` made in a capture, waiting for the person's choice** — решение 208.237
     /// п. 2: the key it was captured for; its warning stands under that field as the one of a `Ctrl`.
     ctrl_alt_warning: Option<CaptureTarget>,
+    /// ⭐ **The switch of the third key turned on, waiting for the person's choice** — FR-105, п. 2 of
+    /// the TZ of E124: the warning stands in the section, the other groups aside, as the warning of a
+    /// lone `Ctrl` (208.237); «Всё равно включить» turns it on with no key set, «Не включать» leaves it.
+    replace_warning: bool,
     /// ⭐ **The combinations Windows gives the input languages** — решение 208.237 п. 1
     /// (`settings::windows_language_hotkeys`, read when the window opens; none for the instrument of
     /// fitting): a key in force among them has the grey note [`settings::IDS_NOTE_WINDOWS_KEY`].
@@ -286,6 +303,7 @@ impl Settings {
             capture: None,
             ctrl_warning: None,
             ctrl_alt_warning: None,
+            replace_warning: false,
             windows_keys: Vec::new(),
             combination_taken: false,
             pick_at: None,
@@ -437,6 +455,11 @@ impl Settings {
     /// it (the mock-up, В-5). The mode set does not assign the second key and arms no capture: the
     /// field says «Не задана» in the colour of a hint till «Задать».
     fn hotkey(&self) -> Vec<Node<Id>> {
+        // ⭐ FR-105, п. 2 of the TZ of E124: the warning of turning the third key on is the question of
+        // the section — the segment and every group step aside, as for the warning of a lone `Ctrl`.
+        if self.replace_warning {
+            return vec![self.replace_warning_note()];
+        }
         let two = self.config.switch_hotkey.enabled;
         // While the warning about a single `Ctrl` waits for the choice it is the question of the
         // section: the segment and the first group step aside, so that the warning fits the window
@@ -448,7 +471,8 @@ impl Settings {
         let shown = |target| match (self.ctrl_alt_warning, self.ctrl_warning) {
             (Some(waiting), _) => waiting == target,
             (None, Some(_)) if two => target == CaptureTarget::Switch,
-            _ => target == CaptureTarget::Fix || two,
+            // FR-105: the third key stands in either mode; the second only with two keys.
+            _ => target != CaptureTarget::Switch || two,
         };
         let mut nodes = Vec::new();
         if !warning {
@@ -468,7 +492,64 @@ impl Settings {
         if two && shown(CaptureTarget::Switch) {
             nodes.extend(self.key_group(CaptureTarget::Switch, two));
         }
+        if shown(CaptureTarget::Replace) {
+            nodes.extend(self.replace_group(two));
+        }
         nodes
+    }
+
+    /// ⭐ **The third key, «Заменить знаки»** — FR-105, stage E124, the mock-up of 208.259: a group of
+    /// its own under the two, its switch with the label «НОВОЕ» (as the flag in the tray). Off — the
+    /// switch and the line of what it does; on — the field, «Задать» and the line of what it does;
+    /// either line ends with the link «Какие знаки заменяются».
+    fn replace_group(&self, two: bool) -> Vec<Node<Id>> {
+        let on = self.config.replace_hotkey.enabled;
+        let mut nodes = vec![Node::Group(vec![Node::Toggle {
+            id: Id::ReplaceOn,
+            label: self.line(settings::IDS_REPLACE_LABEL),
+            hint: None,
+            on,
+            badge: Some(self.line(IDS_NEW_BADGE)),
+        }])];
+        if on {
+            nodes.extend(self.key_group(CaptureTarget::Replace, two));
+        } else {
+            nodes.push(self.replace_line(settings::IDS_REPLACE_HINT_OFF));
+        }
+        nodes
+    }
+
+    /// The line of what the third key does, the link to the page of the signs at its end.
+    fn replace_line(&self, words: u16) -> Node<Id> {
+        Node::Linked {
+            role: Role::Small,
+            words: format!(
+                "{} {LINK_BEGIN}{}{LINK_END}",
+                self.line(words),
+                self.line(settings::IDS_REPLACE_LINK)
+            ),
+            id: Id::ReplaceLink,
+        }
+    }
+
+    /// ⭐ **The warning of turning the third key on** — п. 2 of the TZ of E124: what it may get in the
+    /// way of, then the person's choice — «Не включать» or «Всё равно включить». The note of the
+    /// warning of a lone `Ctrl` ([`Self::ctrl_warning_note`]), with its own words and buttons.
+    fn replace_warning_note(&self) -> Node<Id> {
+        Node::Surface(
+            Surface::Note,
+            Box::new(Node::Rows(vec![
+                Node::Text(Role::Strong, self.line(settings::IDS_REPLACE_WARN_TITLE)),
+                Node::Text(Role::Body, self.line(settings::IDS_REPLACE_WARN_TEXT)),
+                Node::Buttons(vec![
+                    button(
+                        Id::ReplaceWarnOff,
+                        self.line(settings::IDS_REPLACE_WARN_OFF),
+                    ),
+                    button(Id::ReplaceWarnOn, self.line(settings::IDS_REPLACE_WARN_ON)),
+                ]),
+            ])),
+        )
     }
 
     /// The line under a field at rest — решение 208.237 п. 1 puts the grey note of a key Windows gives
@@ -483,6 +564,7 @@ impl Settings {
                 self.config.switch_binding(),
                 settings::switch_hotkey_note(&self.config),
             ),
+            CaptureTarget::Replace => (self.config.replace_binding(), None),
         };
         if note.is_none()
             && let Some(windows) = settings::windows_key_note(binding, &self.windows_keys)
@@ -494,6 +576,7 @@ impl Settings {
                 settings::hotkey_line_in(self.language, &self.config.hotkey, self.combination_taken)
             }
             CaptureTarget::Switch => self.line(note.unwrap_or(settings::IDS_SWITCH_KEY_HINT)),
+            CaptureTarget::Replace => self.line(settings::IDS_REPLACE_HINT_ON),
         }
     }
 
@@ -504,11 +587,25 @@ impl Settings {
         let (field, set_button) = match target {
             CaptureTarget::Fix => (Id::Hotkey, Id::HotkeySet),
             CaptureTarget::Switch => (Id::SwitchKey, Id::SwitchKeySet),
+            CaptureTarget::Replace => (Id::ReplaceKey, Id::ReplaceKeySet),
         };
+        // FR-105: the field of the third key has no label of its own — its switch is the label.
         let label = match (target, two) {
-            (CaptureTarget::Fix, false) => IDS_HOTKEY_LABEL,
-            (CaptureTarget::Fix, true) => settings::IDS_HOTKEY_FIX_LABEL,
-            (CaptureTarget::Switch, _) => settings::IDS_HOTKEY_SWITCH_LABEL,
+            (CaptureTarget::Fix, false) => self.line(IDS_HOTKEY_LABEL),
+            (CaptureTarget::Fix, true) => self.line(settings::IDS_HOTKEY_FIX_LABEL),
+            (CaptureTarget::Switch, _) => self.line(settings::IDS_HOTKEY_SWITCH_LABEL),
+            (CaptureTarget::Replace, _) => String::new(),
+        };
+        // The key in force of the second or the third, and its name in the field.
+        let in_force = match target {
+            CaptureTarget::Replace => self
+                .config
+                .replace_binding()
+                .map(|_| settings::effective_hotkey_name(&self.config.replace_hotkey.as_hotkey())),
+            _ => self
+                .config
+                .switch_binding()
+                .map(|_| settings::switch_hotkey_name_in(self.language, &self.config)),
         };
         let capture = self
             .capture
@@ -535,7 +632,7 @@ impl Settings {
                 IDS_HOTKEY_SET,
                 self.rest_line(target),
             ),
-            None => match self.config.switch_binding() {
+            None => match in_force {
                 // «Не задана» in the colour of a hint — the field is empty (the mock-up).
                 None => (
                     String::new(),
@@ -543,12 +640,7 @@ impl Settings {
                     IDS_HOTKEY_SET,
                     self.rest_line(target),
                 ),
-                Some(_) => (
-                    settings::switch_hotkey_name_in(self.language, &self.config),
-                    String::new(),
-                    IDS_HOTKEY_SET,
-                    self.rest_line(target),
-                ),
+                Some(name) => (name, String::new(), IDS_HOTKEY_SET, self.rest_line(target)),
             },
         };
         // The warning: the `Ctrl` tapped is the candidate, shown in the colour of a hint — it is not
@@ -578,7 +670,7 @@ impl Settings {
         let mut row = vec![
             Node::Field {
                 id: field,
-                label: self.line(label),
+                label,
                 value,
                 hint,
                 kind: FieldKind::Key {
@@ -604,9 +696,14 @@ impl Settings {
             && capture.is_none()
             && line == self.line(settings::IDS_HOTKEY_HINT);
         let quiet = two && at_rest;
+        // FR-105: the line of the third key at rest ends with its link.
+        let replace_at_rest = target == CaptureTarget::Replace
+            && capture.is_none()
+            && line == self.line(settings::IDS_REPLACE_HINT_ON);
         match warning {
             Some(warning) => nodes.push(self.ctrl_warning_note(warning)),
             None if quiet => {}
+            None if replace_at_rest => nodes.push(self.replace_line(settings::IDS_REPLACE_HINT_ON)),
             None => nodes.push(Node::Text(Role::Small, line)),
         }
         // ⭐ Решение 208.237 п. 4: «Pause + подсказка» — with one key, while it is `Pause` and the line of
@@ -655,20 +752,31 @@ impl Settings {
     /// press may not share its main key with — the second key in force for a capture of the first,
     /// the first as it is published (its binding, or `Pause`) for a capture of the second.
     fn arm_capture(&mut self, target: CaptureTarget) {
-        let (previous, other) = match target {
-            CaptureTarget::Fix => (self.config.hotkey.clone(), self.config.switch_binding()),
+        let fix = self
+            .config
+            .hotkey
+            .binding()
+            .unwrap_or((crate::hook::DEFAULT_HOTKEY_VK, 0));
+        // FR-105: three keys — each capture refuses the main keys of the other two in force.
+        let (previous, other, also) = match target {
+            CaptureTarget::Fix => (
+                self.config.hotkey.clone(),
+                self.config.switch_binding(),
+                (self.config.replace_binding(), Refusal::TakenByReplace),
+            ),
             CaptureTarget::Switch => (
                 self.config.switch_hotkey.as_hotkey(),
-                Some(
-                    self.config
-                        .hotkey
-                        .binding()
-                        .unwrap_or((crate::hook::DEFAULT_HOTKEY_VK, 0)),
-                ),
+                Some(fix),
+                (self.config.replace_binding(), Refusal::TakenByReplace),
+            ),
+            CaptureTarget::Replace => (
+                self.config.replace_hotkey.as_hotkey(),
+                Some(fix),
+                (self.config.switch_binding(), Refusal::TakenBySwitch),
             ),
         };
         self.capture = Some(Capture {
-            session: CaptureSession::arm_for(target, previous, other),
+            session: CaptureSession::arm_for(target, previous, other).also_taken(also.0, also.1),
             line: CaptureLine::Hint,
             pair_until: None,
         });
@@ -838,6 +946,14 @@ impl Settings {
                 &settings::switch_hotkey_name_in(self.language, &self.config),
             ));
         }
+        // FR-105: the third key in force on the same line — «Замена знаков: F8».
+        if self.config.replace_binding().is_some() {
+            keys.push_str(STATUS_JOINER);
+            keys.push_str(&self.line(settings::IDS_STATUS_REPLACE_KEY).replace(
+                "{0}",
+                &settings::effective_hotkey_name(&self.config.replace_hotkey.as_hotkey()),
+            ));
+        }
         let mut lines = vec![
             Node::Status {
                 state,
@@ -953,6 +1069,11 @@ impl Settings {
             .map_or(CaptureTarget::Fix, |capture| capture.session.target());
         if target == CaptureTarget::Switch {
             self.change(|config| config.switch_hotkey = config.switch_hotkey.with_key(hotkey));
+            return;
+        }
+        // FR-105: the third key keeps its switch.
+        if target == CaptureTarget::Replace {
+            self.change(|config| config.replace_hotkey = config.replace_hotkey.with_key(hotkey));
             return;
         }
         let combination = !hotkey.modifiers.is_empty() || hotkey.is_double_tap();
@@ -1197,7 +1318,16 @@ impl Content for Settings {
         // section. Its groups a block apart, as the passport (§3 «между блоками 1 B») and the mock-up
         // have them (AUDIT-180b Н1, решения 208.227, 208.230): half a block made a label nearer the
         // group above it than its own field. «Общие» keeps half a block inside its rows.
-        body.push(Node::Fill(Box::new(Node::Column(content))));
+        //
+        // ⭐ Решение 208.261 (stage E124): «Горячие клавиши» alone may scroll in any window — with two
+        // keys, the grey notes of two taps and the third group it lacks height in the window that opens;
+        // only when it does not fit, the way the body of a small screen scrolls (208.198, one body).
+        let section = Node::Column(content);
+        body.push(Node::Fill(Box::new(if self.section == Section::Hotkey {
+            Node::Scrolls(Box::new(section))
+        } else {
+            section
+        })));
 
         Window {
             kind: WindowKind::Settings,
@@ -1228,27 +1358,27 @@ impl Content for Settings {
         // its capture, and stops it while it is armed.
         let event = match event {
             Event::KeyDown {
-                id: Id::Hotkey | Id::SwitchKey,
+                id: Id::Hotkey | Id::SwitchKey | Id::ReplaceKey,
                 vk,
             } => {
                 self.capture_step(CaptureEvent::KeyDown(vk, Modifiers::held_now()));
                 return Reply::Stay;
             }
             Event::KeyUp {
-                id: Id::Hotkey | Id::SwitchKey,
+                id: Id::Hotkey | Id::SwitchKey | Id::ReplaceKey,
                 vk,
             } => {
                 self.capture_step(CaptureEvent::KeyUp(vk));
                 return Reply::Stay;
             }
             Event::FocusLost {
-                id: id @ (Id::Hotkey | Id::SwitchKey),
+                id: id @ (Id::Hotkey | Id::SwitchKey | Id::ReplaceKey),
                 to,
             } => {
-                let own = if id == Id::Hotkey {
-                    Id::HotkeySet
-                } else {
-                    Id::SwitchKeySet
+                let own = match id {
+                    Id::Hotkey => Id::HotkeySet,
+                    Id::ReplaceKey => Id::ReplaceKeySet,
+                    _ => Id::SwitchKeySet,
                 };
                 self.capture_step(CaptureEvent::FocusLost {
                     to_capture_button: to == Some(own),
@@ -1259,14 +1389,22 @@ impl Content for Settings {
                 self.timer_came();
                 return Reply::Stay;
             }
-            Event::Pressed(id @ (Id::HotkeySet | Id::SwitchKeySet | Id::CtrlWarnOther)) => {
+            Event::Pressed(
+                id @ (Id::HotkeySet | Id::SwitchKeySet | Id::ReplaceKeySet | Id::CtrlWarnOther),
+            ) => {
                 // Решение 208.237 п. 2: «Выбрать другую клавишу» of the tap of `Ctrl+Alt` arms the
                 // capture of the key it was made for.
                 let target = match id {
                     Id::HotkeySet => CaptureTarget::Fix,
+                    Id::ReplaceKeySet => CaptureTarget::Replace,
                     Id::CtrlWarnOther => self.ctrl_alt_warning.unwrap_or(CaptureTarget::Switch),
                     _ => CaptureTarget::Switch,
                 };
+                // FR-105: the third key's capture only while its switch is on.
+                if target == CaptureTarget::Replace && !self.config.replace_hotkey.enabled {
+                    self.ctrl_alt_warning = None;
+                    return Reply::Stay;
+                }
                 // ⭐ 208.231: the second key — and the single `Ctrl` with it — exists only in the
                 // mode of two keys; with one key nothing arms its capture.
                 if target == CaptureTarget::Switch && !self.config.switch_hotkey.enabled {
@@ -1301,8 +1439,42 @@ impl Content for Settings {
                                 config.switch_hotkey.with_key(Hotkey::ctrl_alt_tap());
                         });
                     }
+                    // FR-105: the third key, while its switch is on.
+                    Some(CaptureTarget::Replace) if self.config.replace_hotkey.enabled => {
+                        self.change(|config| {
+                            config.replace_hotkey =
+                                config.replace_hotkey.with_key(Hotkey::ctrl_alt_tap());
+                        });
+                    }
                     _ => {}
                 }
+                return Reply::Stay;
+            }
+            // ⭐ FR-105, п. 2 of the TZ of E124: turning the third key on asks first — the warning, the
+            // file untouched; turning it off is at once, its key kept.
+            Event::Toggled(Id::ReplaceOn, on) => {
+                self.capture = None;
+                self.ctrl_warning = None;
+                self.ctrl_alt_warning = None;
+                if on {
+                    self.replace_warning = true;
+                } else {
+                    self.replace_warning = false;
+                    self.change(|config| config.replace_hotkey.enabled = false);
+                }
+                return Reply::Stay;
+            }
+            // «Всё равно включить» — on, no key set yet (the field says «Не задана» till «Задать»).
+            Event::Pressed(Id::ReplaceWarnOn) => {
+                self.capture = None;
+                self.replace_warning = false;
+                self.change(|config| config.replace_hotkey.enabled = true);
+                return Reply::Stay;
+            }
+            // «Не включать» — off, as it was.
+            Event::Pressed(Id::ReplaceWarnOff) => {
+                self.capture = None;
+                self.replace_warning = false;
                 return Reply::Stay;
             }
             event => {
@@ -1318,6 +1490,8 @@ impl Content for Settings {
                 }
                 self.ctrl_warning = None;
                 self.ctrl_alt_warning = None;
+                // FR-105: leaving the section is «Не включать».
+                self.replace_warning = false;
             }
             // ⭐ Решение 208.235: the second key back to «Не задана», the mode as it is. With no second
             // key the program works as with one (§2 п. 3 of the design: `Config::two_keys`).
@@ -1531,6 +1705,14 @@ impl Content for Product {
             // window, through the gate of `letters::open_link`, as in «О программе».
             Event::Pressed(Id::Site) => {
                 crate::letters::open_link(crate::letters::links::program_url(
+                    self.settings.language,
+                ));
+                Reply::Stay
+            }
+            // ⭐ FR-105 (208.259 п. 2): «Какие знаки заменяются» opens the page of the signs in the
+            // language of the window, through the same gate.
+            Event::Pressed(Id::ReplaceLink) => {
+                crate::letters::open_link(crate::letters::links::symbols_url(
                     self.settings.language,
                 ));
                 Reply::Stay
@@ -1757,6 +1939,40 @@ pub fn states(language: Language) -> Vec<(String, Window<Id>)> {
         window.describe(),
     ));
     window.capture = None;
+    // ⭐ FR-105, stage E124: the third key — off is every state above; the warning of turning it on
+    // (the other groups aside); on with no key; on with a key, with one key and with two (the tallest
+    // section at rest); a capture of it refused for the first key's main key; and «Состояние» naming
+    // it beside the two.
+    window.replace_warning = true;
+    all.push((
+        "settings Hotkey replace warning".to_owned(),
+        window.describe(),
+    ));
+    window.replace_warning = false;
+    window.config.replace_hotkey.enabled = true;
+    all.push((
+        "settings Hotkey replace empty".to_owned(),
+        window.describe(),
+    ));
+    window.config.replace_hotkey.key = "F8".to_owned();
+    all.push(("settings Hotkey replace".to_owned(), window.describe()));
+    window.config.switch_hotkey.enabled = true;
+    all.push(("settings Hotkey two replace".to_owned(), window.describe()));
+    window.capture = Some(Capture {
+        session: CaptureSession::still(CaptureTarget::Replace, Hotkey::default(), None),
+        line: CaptureLine::Refused(Refusal::TakenByFix),
+        pair_until: None,
+    });
+    all.push((
+        "settings Hotkey replace refusal".to_owned(),
+        window.describe(),
+    ));
+    window.capture = None;
+    window.section = Section::Diagnostics;
+    all.push((
+        "settings Diagnostics three keys".to_owned(),
+        window.describe(),
+    ));
     all
 }
 

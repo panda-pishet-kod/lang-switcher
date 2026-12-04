@@ -83,6 +83,15 @@ fn print_the_pictures_of_the_window_of_the_settings() {
             .collect(),
         Err(_) => LANGUAGES.to_vec(),
     };
+    // FR-105, stage E124 (C3 of its TZ): the pictures at the scale of a screen too — `LANGSW_UI_SETTINGS_SCALE`
+    // (`1.25` — 125 %); the layout is the same in points, the pixels are the scale's. One by default.
+    let scale: f32 = std::env::var("LANGSW_UI_SETTINGS_SCALE")
+        .ok()
+        .and_then(|scale| scale.trim().parse().ok())
+        .unwrap_or(1.0);
+    // And only the states whose name starts with `LANGSW_UI_SETTINGS_STATES` (`settings Hotkey`).
+    let wanted =
+        std::env::var("LANGSW_UI_SETTINGS_STATES").unwrap_or_else(|_| "settings".to_owned());
     let mut lines = Vec::new();
     for language in languages {
         let rtl = language.is_rtl();
@@ -94,7 +103,7 @@ fn print_the_pictures_of_the_window_of_the_settings() {
         let text = Text::new(language.tag(), direction).expect("DirectWrite");
         for (state, window) in lang_switcher::ui::windows::catalogue(language)
             .into_iter()
-            .filter(|(name, _)| name.starts_with("settings"))
+            .filter(|(name, _)| name.starts_with(wanted.as_str()))
         {
             for theme in [Theme::Light, Theme::Dark] {
                 for (name, size) in sizes {
@@ -108,7 +117,7 @@ fn print_the_pictures_of_the_window_of_the_settings() {
                         text: &text,
                     };
                     let mut canvas =
-                        Canvas::in_memory(size.w, size.h, 1.0, Mode::Direct2D).expect("a canvas");
+                        Canvas::in_memory(size.w, size.h, scale, Mode::Direct2D).expect("a canvas");
                     canvas.frame_with(Some(&mut art), |painter| {
                         painter.clear(Color::Bg.get(theme));
                         for item in &layout.items {
@@ -121,9 +130,10 @@ fn print_the_pictures_of_the_window_of_the_settings() {
                         "light"
                     };
                     let file = folder.join(format!(
-                        "{}-{}-{shade}-{name}.png",
+                        "{}-{}-{shade}-{name}-{:.0}.png",
                         state.replace(' ', "-"),
-                        language.tag()
+                        language.tag(),
+                        scale * 100.0
                     ));
                     canvas.save_png(&file).expect("the picture is written");
                     lines.push(format!(
@@ -740,7 +750,12 @@ fn the_groups_of_every_section_stand_a_block_apart() {
             let Some(Node::Fill(content)) = body.last() else {
                 panic!("{name}: the section takes the rest of the column")
             };
-            let Node::Column(groups) = &**content else {
+            // 208.261: «Горячие клавиши» is marked as a section that may scroll — the same column in it.
+            let content = match &**content {
+                Node::Scrolls(inner) => inner,
+                other => other,
+            };
+            let Node::Column(groups) = content else {
                 panic!("{language:?} {name}: the groups of the section are not a block apart")
             };
             if !name.starts_with("settings General") {

@@ -16,7 +16,7 @@
 use lang_switcher::settings::{self, INTERFACE_STRINGS, Language};
 use lang_switcher::ui::fit::{self, K};
 use lang_switcher::ui::layout::{
-    Class, Concession, Layout, Part, WindowSize, client_size, lay_out, lay_out_with,
+    Class, Concession, Layout, Part, WindowSize, client_size, lay_out, lay_out_with, may_scroll,
 };
 use lang_switcher::ui::scene::{ButtonKind, Role, Window, WindowKind};
 use lang_switcher::ui::text::{Direction, MAIN_FACES, MONO_FACES, Measure, Style, Text, Wrap};
@@ -38,6 +38,18 @@ const CLASSES: [(Class, f32, f32); 3] = [
     (Class::Ordinary, 900.0, 540.0),
     (Class::Large, 1280.0, 690.0),
 ];
+/// ⭐ **The frequent states of «Горячие клавиши»** — решение 208.261: they never scroll, in no
+/// language and no class above a small screen (one key; two keys without a grey note; the third key
+/// off, on with no key, on with a key; its warning). The states of `ui::windows::settings::states`.
+const FREQUENT_HOTKEY_STATES: [&str; 6] = [
+    "settings Hotkey",
+    "settings Hotkey two empty",
+    "settings Hotkey two",
+    "settings Hotkey replace warning",
+    "settings Hotkey replace empty",
+    "settings Hotkey replace",
+];
+
 /// The windows at the border of the layout: the widest one column, the tightest two.
 const BORDERS: [(f32, f32); 2] = [(879.0, 500.0), (880.0, 500.0)];
 /// The margin of the table: the content fits at a type this much larger.
@@ -224,6 +236,24 @@ fn faults_with(
                 "the room of the scrolled body is {:.1}, under a line ({line:.1}): not reachable",
                 body.viewport.h
             ));
+        }
+        // ⭐ 208.261 (stage E124): out of a small screen only a section marked to scroll may — and there
+        // every element of it is reached: scrolled to its end, the last line stands whole in the room.
+        if !size.scrolls {
+            if !may_scroll(&window.body) {
+                found.push("scrolls out of a small screen, and is no section that may".to_owned());
+            }
+            let end = layout.items[body.start..body.end]
+                .iter()
+                .map(|item| item.rect.y + item.rect.h)
+                .fold(body.viewport.y, f32::max);
+            if end > body.viewport.y + body.content + 0.5 {
+                found.push(format!(
+                    "scrolled to its end the body shows {:.1} of {:.1}: the last line is cut",
+                    body.content,
+                    end - body.viewport.y
+                ));
+            }
         }
     }
     if layout.b < TYPE_FLOOR.0 {
@@ -575,6 +605,8 @@ fn every_window_fits_every_language_at_the_factor_of_the_table() {
     let mut matched: Vec<(String, Class, String)> = Vec::new();
     // 208.198: who scrolls on a small screen — printed, not counted.
     let mut scrolled: Vec<String> = Vec::new();
+    // 208.261: who scrolls out of a small screen — «Горячие клавиши» only, printed.
+    let mut hotkeys_scrolled: Vec<String> = Vec::new();
 
     for language in Language::ALL {
         let (windows, _) = windows_of(language);
@@ -591,15 +623,26 @@ fn every_window_fits_every_language_at_the_factor_of_the_table() {
                 let size = client_size(w, h);
                 let k = fit::k_for(language.tag(), class);
                 for (name, window) in &windows {
-                    let faults = faults(window, size, k, rtl, &text);
-                    if size.scrolls
-                        && lay_out_with(window, size, k, rtl, &text, Concession::ALL)
-                            .scroll
-                            .is_some()
-                    {
+                    let mut faults = faults(window, size, k, rtl, &text);
+                    let scrolls = lay_out_with(window, size, k, rtl, &text, Concession::ALL)
+                        .scroll
+                        .is_some();
+                    if size.scrolls && scrolls {
                         let who = format!("{}: {name}, {class:?}", language.tag());
                         if !scrolled.contains(&who) {
                             scrolled.push(who);
+                        }
+                    }
+                    // ⭐ 208.261: «Горячие клавиши» scrolls out of a small screen — printed; and never
+                    // in a frequent state (one key, two keys without a grey note, the third key on or
+                    // off without one, its warning): that is C3 again.
+                    if !size.scrolls && scrolls {
+                        let who = format!("{}: {name}, {class:?}", language.tag());
+                        if !hotkeys_scrolled.contains(&who) {
+                            hotkeys_scrolled.push(who);
+                        }
+                        if FREQUENT_HOTKEY_STATES.contains(&name.as_str()) {
+                            faults.push("a frequent state of «Горячие клавиши» scrolls".to_owned());
                         }
                     }
                     if !faults.is_empty() {
@@ -658,6 +701,13 @@ fn every_window_fits_every_language_at_the_factor_of_the_table() {
         scrolled.len()
     );
     for line in &scrolled {
+        println!("- {line}");
+    }
+    println!(
+        "«Горячие клавиши» scrolls out of a small screen (208.261): {}",
+        hotkeys_scrolled.len()
+    );
+    for line in &hotkeys_scrolled {
         println!("- {line}");
     }
     // How far the windows gave way (§3а) at the factors of the table.

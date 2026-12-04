@@ -150,7 +150,25 @@ pub struct Untranslated {
 ///     why: "строки второй клавиши стоят английскими в 64 языках до волны",
 /// }
 /// ```
-pub const UNTRANSLATED: &[Untranslated] = &[];
+pub const UNTRANSLATED: &[Untranslated] = &[Untranslated {
+    ids: &[
+        "IDS_REPLACE_LABEL",
+        "IDS_REPLACE_HINT_OFF",
+        "IDS_REPLACE_HINT_ON",
+        "IDS_REPLACE_LINK",
+        "IDS_REPLACE_WARN_TITLE",
+        "IDS_REPLACE_WARN_TEXT",
+        "IDS_REPLACE_WARN_ON",
+        "IDS_REPLACE_WARN_OFF",
+        "IDS_CAPTURE_TAKEN_REPLACE",
+        "IDS_STATUS_REPLACE_KEY",
+    ],
+    languages: &[],
+    category: Some(Category::Wave),
+    until: "волна перевода 2.0.0 (строки 3386…3395, Э124)",
+    decision: Some("208.260"),
+    why: "строки третьей клавиши «Заменить знаки» стоят английскими в 64 языках до волны контролёра",
+}];
 
 /// The record of `records` that excuses the string `id` of the language `tag`, if there is one.
 pub fn untranslated<'a>(

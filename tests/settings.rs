@@ -6612,7 +6612,8 @@ const FR_94_STRINGS: [(u16, &str, &str); 284] = [
     // 3004 — «вступит в силу после перезапуска» / «takes effect after a restart» — снята
     // задачей Т-31-3 из всех четырнадцати таблиц: решение 99.4, язык действует сразу.
     // Номер оставлен дырой, как 3017..3021, 3023, 3024 и 3056.
-    (settings::IDS_GROUP_HOTKEY, "Горячая клавиша", "Hotkey"),
+    // Stage E124 (208.259): «Горячая клавиша» became «Горячие клавиши» with the third key.
+    (settings::IDS_GROUP_HOTKEY, "Горячие клавиши", "Hotkeys"),
     (settings::IDS_HOTKEY_LABEL, "Клавиша:", "Key:"),
     (settings::IDS_HOTKEY_SET, "Задать", "Set"),
     // ⚠ «Отмена» and not «Отменить» since task Т-23-5: the mock-up of решение 82.6 draws that
@@ -6925,8 +6926,8 @@ const FR_94_STRINGS: [(u16, &str, &str); 284] = [
     ),
     (
         settings::IDS_ABOUT_HELP_5,
-        "Сменить клавишу: Настройки → Горячая клавиша.",
-        "To change the key: Settings → Hotkey.",
+        "Сменить клавишу: Настройки → Горячие клавиши.",
+        "To change the key: Settings → Hotkeys.",
     ),
     // Stage E114, task T-114-2, решение 208.5 (6а): the press over nothing typed and nothing
     // selected switches the layout, and the help says so in its sixth row.
@@ -13415,7 +13416,7 @@ fn no_layout_name_carries_a_direction_mark_into_the_configuration() {
 
 /// **Т-30-1: the arrow of the help line points the way the script reads.**
 ///
-/// `IDS_ABOUT_HELP_5` names two places in order — «Settings» and then «Hotkey» — and the arrow
+/// `IDS_ABOUT_HELP_5` names two places in order — «Settings» and then «Hotkeys» — and the arrow
 /// between them leads the eye from the first to the second. In a right-to-left line the first
 /// of them stands on the **right**, so the arrow that leads to the second is «←». The rest keep
 /// «→». Nothing else in the tables carries an arrow, so this is the whole of the rule.

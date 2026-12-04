@@ -506,7 +506,7 @@ impl SwitchHotkey {
 }
 
 /// **Section `[replace_hotkey]` — the third hotkey, «Заменить знаки»** (FR-105, stage E124, решения
-/// 208.258…208.260). With 1.10.0.
+/// 208.258…208.260). With 2.0.0.
 ///
 /// `enabled` is the switch of the group: `false` — the default and what every file before it means;
 /// `true` — the person turned it on through the warning. The key is kept when the switch goes off,

@@ -99,7 +99,8 @@ pub fn rule_for(text: &str) -> Option<&'static str> {
 /// taken: what typed nothing is not erased.
 pub fn tail_of_pieces<S: AsRef<str>>(pieces: &[S]) -> Option<(usize, &'static str)> {
     let mut best: Option<(usize, usize, &'static str)> = None;
-    let mut suffix = String::new();
+    // Never more than LONGEST characters of four bytes: the block is never moved (SEC-02).
+    let mut suffix = String::with_capacity(LONGEST * 4);
     let mut chars = 0usize;
 
     for (taken, piece) in pieces.iter().rev().take(TAIL_STROKES).enumerate() {
@@ -124,8 +125,8 @@ pub fn tail_of_pieces<S: AsRef<str>>(pieces: &[S]) -> Option<(usize, &'static st
         }
     }
 
-    // SEC-01: the copy of what was typed goes back to the allocator as nothing.
-    suffix.clear();
+    // SEC-01, SEC-02: the copy of what was typed goes back to the allocator as zeroes.
+    crate::buffer::zero_string(&mut suffix);
 
     best.map(|(strokes, _, sign)| (strokes, sign))
 }
@@ -170,7 +171,7 @@ pub fn tail_of_strokes(
     let read = |map: Option<&LayoutMap>| -> Option<(usize, &'static str)> {
         let mut pieces: Vec<String> = tail.iter().map(|stroke| piece_in(*stroke, map)).collect();
         let found = tail_of_pieces(&pieces);
-        pieces.iter_mut().for_each(String::clear);
+        pieces.iter_mut().for_each(crate::buffer::zero_string);
         found
     };
 
@@ -193,15 +194,27 @@ pub fn tail_of_strokes(
 /// replaced, left to right: at each place the longest combination that stands there, and the
 /// scan goes on after it. `None` — no rule stands anywhere, and the text is not to be touched.
 pub fn replace_all(text: &str) -> Option<String> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
+    let mut chars: Vec<char> = text.chars().collect();
+    // A combination of two characters or more becomes one sign of at most three bytes, so twice the
+    // bytes of the text is room enough: the answer is never moved to a bigger block, and no copy of
+    // the person's text is left behind in a freed one (SEC-02).
+    let mut out = String::with_capacity(text.len() * 2);
     let mut replaced = false;
     let mut at = 0usize;
 
     while at < chars.len() {
         let found = (2..=LONGEST.min(chars.len() - at)).rev().find_map(|len| {
-            let candidate: String = chars[at..at + len].iter().collect();
-            rule_for(&candidate).map(|sign| (len, sign))
+            let candidate = &chars[at..at + len];
+            RULES
+                .iter()
+                .find(|(typed, _)| {
+                    candidate
+                        .iter()
+                        .copied()
+                        .map(same_letter)
+                        .eq(typed.chars().map(same_letter))
+                })
+                .map(|(_, sign)| (len, *sign))
         });
 
         match found {
@@ -215,6 +228,12 @@ pub fn replace_all(text: &str) -> Option<String> {
                 at += 1;
             }
         }
+    }
+
+    // SEC-01, SEC-02: the working copies go back zeroed; the answer is the caller's to zero.
+    crate::buffer::zero_slice(&mut chars);
+    if !replaced {
+        crate::buffer::zero_string(&mut out);
     }
 
     replaced.then_some(out)

@@ -697,8 +697,10 @@ fn every_language_file_holds_the_strings_of_english_and_nothing_else() {
     );
     assert_eq!(
         english.strings.len(),
-        308,
-        "решение 208.237: the keys of Windows, the tap of Ctrl+Alt and the lines for no Pause \
+        318,
+        "FR-105, stage E124: the third hotkey «Заменить знаки» — its label, two lines, the link, the \
+         warning of four and the refusal of a capture, and the line of «Состояние» (3386…3395, 208.260); \
+         решение 208.237: the keys of Windows, the tap of Ctrl+Alt and the lines for no Pause \
          (3380…3385, 208.240); решение 208.228: the second hotkey — the twelve of the mock-up, the four of the warning \
          about a single Ctrl and the two sides of Ctrl (3360…3377); AUDIT-180b Н4: the title and the subtitle of «Последние письма» (3342, 3343); AUDIT-180 Пс2: the link of «Спасибо» into its lead (3242 left, 3322 came); AUDIT-180 Z4 (А1): the title of «От автора» (3321); AUDIT-180 Z14: the state in the head of the menu in small letters (3318…3320); AUDIT-180 Z8: the card «Ничего не произошло» and its line left (3163, 3164), the lines of \
          where the two cards lead came (3316, 3317); AUDIT-180 Z6: the hints of the flag and of \
