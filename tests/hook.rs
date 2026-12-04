@@ -53,6 +53,7 @@ fn armed() -> Mode {
         hotkey_yields: false,
         viewer_in_front: false,
         switch: hook::SwitchKey::NONE,
+        replace: hook::SwitchKey::NONE,
     }
 }
 
@@ -74,6 +75,7 @@ fn passed_on() -> Outcome {
         fire_hotkey: false,
         probe_layout: false,
         fire_switch: false,
+        fire_replace: false,
         mask_menu: false,
         resend: false,
     }
@@ -145,6 +147,7 @@ fn the_hook_starts_disarmed_until_the_configuration_is_published() {
         hotkey_yields: false,
         viewer_in_front: false,
         switch: hook::SwitchKey::NONE,
+        replace: hook::SwitchKey::NONE,
     };
 
     // FR-95 suppresses the hotkey "когда программа активна", and this program is not yet known
@@ -1261,13 +1264,18 @@ fn every_private_message_of_this_module_is_gated_on_state_the_sender_cannot_writ
     assert_eq!(
         arms,
         vec![
-            "WM_APP_HOTKEY | WM_APP_SWITCH_KEY => {",
+            "WM_APP_HOTKEY | WM_APP_SWITCH_KEY | WM_APP_REPLACE_KEY => {",
             "WM_APP_FAIL_SAFE => {",
             "WM_APP_SEED_CAPS => {",
             "WM_APP_RESEND => {",
         ],
         "four arms, and a fifth would have to be argued here before it is added"
     );
+
+    // ⭐ FR-105, stage E124: `WM_APP_REPLACE_KEY` shares the first arm — it only counts a handoff
+    // here — and is argued at its constant: a forgery buys the replacement of a rule at the end of
+    // what the person typed, or in their selection — the reach `WM_APP_HOTKEY` has always given, over
+    // the person's own text.
 
     // ⭐ Stage Э122, решение 208.253: `WM_APP_RESEND` sends the keys the callback itself held back
     // from a viewer a moment before, out of a slot it takes whole — a forgery finds the slot empty
@@ -1747,6 +1755,7 @@ fn armed_in_an_excluded_process() -> Mode {
     Mode {
         hotkey_yields: true,
         switch: hook::SwitchKey::NONE,
+        replace: hook::SwitchKey::NONE,
         ..armed()
     }
 }
@@ -2889,16 +2898,29 @@ fn the_key_and_its_modifiers_are_published_as_one_word() {
         1,
         "one word holds the hotkey"
     );
+    // ⭐ FR-105, stage E124: the needles are the word `HOTKEY` itself — `REPLACE_HOTKEY`, the word of
+    // the third key, ends in the same letters and is held below on its own.
+    let of_the_word = |needle: &str| {
+        product
+            .match_indices(needle)
+            .filter(|(at, _)| !product[..*at].ends_with('_'))
+            .count()
+    };
     assert_eq!(
-        product.matches("HOTKEY.store(").count(),
+        of_the_word("HOTKEY.store("),
         1,
         "and it has one writer — `set_hotkey`"
     );
+    assert_eq!(of_the_word("HOTKEY.load("), 1, "and one reader — `hotkey`");
+
+    // The third key's word: its key and its set in one store, one writer, one reader — the race of
+    // T-93-1 (a set published apart from its key) has no room in it either.
     assert_eq!(
-        product.matches("HOTKEY.load(").count(),
-        1,
-        "and one reader — `hotkey`"
+        product.matches("static REPLACE_HOTKEY: AtomicU32").count(),
+        1
     );
+    assert_eq!(product.matches("REPLACE_HOTKEY.store(").count(), 1);
+    assert_eq!(product.matches("REPLACE_HOTKEY.load(").count(), 1);
 
     // And no second word beside it: a set published apart from the key is the race this test
     // exists against. Controls: the needles see a second atomic of the modifiers when one is
@@ -3574,6 +3596,7 @@ fn in_an_excluded_process_the_double_press_converts_nothing() {
     let excluded = Mode {
         hotkey_yields: true,
         switch: hook::SwitchKey::NONE,
+        replace: hook::SwitchKey::NONE,
         ..armed_on_double_shift()
     };
 
@@ -3930,6 +3953,7 @@ fn armed_on_two(first: (u16, u16), second: (u16, u16)) -> Mode {
         hotkey_double_tap: fix.double_tap,
         hotkey_tap: fix.tap,
         switch: hook::SwitchKey::from_word(second.0, second.1),
+        replace: hook::SwitchKey::NONE,
         ..armed()
     }
 }
