@@ -5610,7 +5610,7 @@ pub mod report {
             monitors: monitors_now(),
             layouts: layouts_now(),
             settings: settings_line,
-            journal: crate::diag::render(),
+            journal: journal_for_the_letter(),
             journal_entries: crate::diag::snapshot().len(),
         }
     }
@@ -5632,6 +5632,29 @@ pub mod report {
                 build.as_str(),
             ],
         )
+    }
+
+    /// «Журнал программы» of the letter — **stage E125, task T-125-6** (ТЗ Э125 п. 8): the dump of
+    /// the ring as before, and when the journal is kept on the disk, the tail of the file after it —
+    /// the marks of the previous runs (an abnormal end, a crash) are there and nowhere else. At most
+    /// [`crate::diag::disk::LETTER_TAIL_BYTES`] of the file, so the body stays inside what the site
+    /// accepts.
+    fn journal_for_the_letter() -> String {
+        let mut journal = crate::diag::render();
+        if let Some(folder) = crate::diag::log_dir()
+            && let Some(tail) =
+                crate::diag::disk::tail_for_letter(&folder, crate::diag::disk::LETTER_TAIL_BYTES)
+            && !tail.trim().is_empty()
+        {
+            journal.push_str(
+                "
+--- the journal on the disk, the last lines ---
+
+",
+            );
+            journal.push_str(&tail.replace("\r\n", "\n"));
+        }
+        journal
     }
 
     /// The build number of Windows (`CurrentBuild`) — the start line of the journal on the disk,
