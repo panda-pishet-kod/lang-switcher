@@ -1667,7 +1667,7 @@ fn own_window_verdict(window: HWND) -> Option<Probe> {
     // SAFETY: a handle by value and a live local for the process id; a window gone answers zero.
     let thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
     // SAFETY: takes no arguments and touches no memory.
-    if thread == 0 || pid == 0 || pid != unsafe { GetCurrentProcessId() } {
+    if !is_own_window(thread, pid, unsafe { GetCurrentProcessId() }) {
         return None;
     }
     let process = process_name_of(window);
@@ -1677,6 +1677,21 @@ fn own_window_verdict(window: HWND) -> Option<Probe> {
             excluded: false,
         }),
     )
+}
+
+/// ⭐ **The rule of [`own_window_verdict`]** — stage E126, the guard of the stage (word of the
+/// controller, 2026-12-04: «вердикт без UIA — только для окон своего процесса, чужие окна — ровно как
+/// df30cf3»): a window of thread `thread` and process `pid` is one of this program's only when both
+/// were read (zero is a window gone) and `pid` is `own`, this process. Every other window goes the
+/// levels of FR-72 as before.
+pub const fn is_own_window(thread: u32, pid: u32, own: u32) -> bool {
+    thread != 0 && pid != 0 && pid == own
+}
+
+/// Whether `window` is answered by [`own_window_verdict`] — without levels 2 and 3. Public for
+/// `tests\guard.rs`, which holds a window of the test's own process against one of another.
+pub fn answers_own_window(window: HWND) -> bool {
+    own_window_verdict(window).is_some()
 }
 
 /// ⭐ **A window of this program was activated** — stage E126: a probe without a focus change, so the
