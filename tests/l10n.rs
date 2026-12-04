@@ -697,9 +697,11 @@ fn every_language_file_holds_the_strings_of_english_and_nothing_else() {
     );
     assert_eq!(
         english.strings.len(),
-        325,
+        331,
         "stage E128: the choice «Значок в трее» of «Общие» — its label and three segments (3440…3443, \
          208.263 (5); its three lines 3444…3446 left, 208.269); the entry «Раскладки…» of the menu of FR-91 (3453, 208.263 (7)); \
+         the hint of the letters — its header, title and two texts, the line about the indicator of Windows and the button \
+         «Как скрыть РУС/ENG» (3447…3452, T-128-4, 208.267); \
          решение 208.263: the section «Дополнительные клавиши» — its title and subtitle (3396, 3397); \
          FR-105, stage E124: the third hotkey «Заменить знаки» — its label, two lines, the link, the \
          warning of four and the refusal of a capture, and the line of «Состояние» (3386…3395, 208.260); \

@@ -45,9 +45,26 @@ pub fn catalogue(language: Language) -> Vec<(String, Window<u16>)> {
             .map(|(name, window)| (name, window.map(&wizard::Id::number))),
     );
     // The windows in the corner (T-120-14): the hint of the flag and «Обновлено» in the words of
-    // `corner.rs`; the knock of a letter in the words of `letters.rs`.
+    // `corner.rs`; the knock of a letter in the words of `letters.rs`. The hint of the tray icon in
+    // every way it can stand (T-128-4): the flag and the letters, Windows 11 and 10, under ^ and on
+    // the taskbar already.
+    let hint = |eleven, letters, on_bar| {
+        crate::corner::icon_hint_content(
+            language,
+            crate::corner::HintOf {
+                eleven,
+                letters,
+                on_bar,
+            },
+        )
+    };
     let mut corners = vec![
         ("corner hint", crate::corner::hint_content_in(language)),
+        ("corner hint ten", hint(false, false, false)),
+        ("corner hint letters", hint(true, true, false)),
+        ("corner hint letters ten", hint(false, true, false)),
+        ("corner hint on bar", hint(true, false, true)),
+        ("corner hint letters on bar ten", hint(false, true, true)),
         (
             "corner updated",
             crate::corner::release_content_in(language, "1.6.1"),

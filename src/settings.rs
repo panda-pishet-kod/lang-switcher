@@ -1772,6 +1772,21 @@ pub const IDS_TRAY_ICON_PLAIN: u16 = 3441;
 pub const IDS_TRAY_ICON_FLAG: u16 = 3442;
 /// «Буквы» — the segment of the letters of the layout's language.
 pub const IDS_TRAY_ICON_LETTERS: u16 = 3443;
+// 3444…3446 — the three lines under the choice, gone before any release (208.269): holes.
+/// «буквы раскладки» — the end of the header «LANG SWITCHER · …» of the hint of the letters (T-128-4),
+/// the pair of [`IDS_CORNER_FLAG`].
+pub const IDS_CORNER_LETTERS: u16 = 3447;
+/// «Буквы раскладки включены» — the title of the hint of the letters, the pair of [`IDS_HINT_TITLE`].
+pub const IDS_HINT_TITLE_LETTERS: u16 = 3448;
+/// The text of the hint of the letters on Windows 11 — [`IDS_HINT_TEXT`] with «значок с буквами».
+pub const IDS_HINT_TEXT_LETTERS: u16 = 3449;
+/// The text of the hint of the letters on Windows 10 — [`IDS_HINT_TEXT_10`] with «значок с буквами».
+pub const IDS_HINT_TEXT_LETTERS_10: u16 = 3450;
+/// «Индикатор языка Windows (РУС/ENG) теперь лишний…» — the line of the hint of the flag and of the
+/// letters about the indicator of Windows (T-128-4).
+pub const IDS_HINT_INDICATOR: u16 = 3451;
+/// «Как скрыть РУС/ENG» — the button of the hint that opens where the indicator is hidden (208.267).
+pub const IDS_HINT_HIDE: u16 = 3452;
 /// «Раскладки…» — the entry of the menu of FR-91 under «Приостановить» that opens the list of
 /// layouts, the list a click on the icon opens (T-128-5).
 pub const IDS_MENU_LAYOUTS: u16 = 3453;

@@ -802,6 +802,9 @@ pub const CORNER_ICON: Pt = Pt(16.0);
 pub const CORNER_ICON_GAP: Pt = Pt(8.0);
 /// ◆ Окно в углу — между заголовком и текстом.
 pub const CORNER_TITLE_GAP: Pt = Pt(3.0);
+/// ◆ Окно в углу — между текстом и вторым абзацем (строка подсказки об индикаторе РУС/ENG, T-128-4;
+/// макет 208.263: 6).
+pub const CORNER_NOTE_GAP: Pt = Pt(6.0);
 /// ◆ Окно в углу — между кнопками.
 pub const CORNER_BUTTON_GAP: Pt = Pt(8.0);
 /// ◆ Окно в углу — доля второй кнопки ряда (слева).

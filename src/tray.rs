@@ -2314,12 +2314,6 @@ pub fn handle_ui_message(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option
         return Some(LRESULT(0));
     }
 
-    if message == WM_TIMER && wparam.0 == crate::corner::HINT_TIMER {
-        let hwnd = with_tray(|tray| tray.hwnd)?;
-        crate::corner::hint_tick(hwnd, TRAY_ICON_ID);
-        return Some(LRESULT(0));
-    }
-
     // FR-82 since 1.8.0, task T-119-14: the settings a second start opened come forward.
     if message == WM_TIMER && wparam.0 == SECOND_START_TIMER {
         if let Some(hwnd) = with_tray(|tray| tray.hwnd) {
@@ -3731,17 +3725,30 @@ pub fn apply_settings_now(config: &Config) -> Option<bool> {
 }
 
 fn apply_settings(config: &Config) {
-    let flag_was_on = with_tray(|tray| tray.flag_on()).unwrap_or(false);
+    let icon_was = with_tray(|tray| tray.config().general.tray_icon);
 
     apply_settings_in_force(config);
 
-    // Task T-119-5: the flag was just turned on — once per turning on, and only while it stands
-    // under ^, its hint comes up by the notification area.
-    if !flag_was_on
-        && config.general.tray_icon.follows_layout()
+    let icon = config.general.tray_icon;
+    if icon_was.is_some_and(|was| was != icon)
         && let Some(hwnd) = with_tray(|tray| tray.hwnd)
     {
-        crate::corner::show_flag_hint(hwnd, TRAY_ICON_ID);
+        icon_chosen(hwnd, icon);
+    }
+}
+
+/// ⭐ **The tray icon was chosen** — T-119-5, T-128-4 (208.267): «Флаг» or «Буквы» brings up the
+/// hint by the notification area at every such choice, under ^ or on the taskbar (it says the one or
+/// the other); «Обычный» takes a hint of an earlier choice away.
+fn icon_chosen(hwnd: HWND, icon: crate::settings::TrayIcon) {
+    if icon.follows_layout() {
+        crate::corner::show_icon_hint(
+            hwnd,
+            TRAY_ICON_ID,
+            icon == crate::settings::TrayIcon::Letters,
+        );
+    } else {
+        crate::corner::withdraw_icon_hint();
     }
 }
 

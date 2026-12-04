@@ -6,19 +6,48 @@ use lang_switcher::corner::{Action, Content};
 use lang_switcher::ui::canvas::Rect;
 use lang_switcher::ui::layout::{Layout, Part, client_size, lay_out};
 use lang_switcher::ui::text::{FixedAdvance, Style};
+use lang_switcher::ui::tokens::{CORNER_BUTTON_GAP, CORNER_NOTE_GAP};
 use lang_switcher::ui::tokens::{CORNER_PAD, CORNER_TEXT, CORNER_TITLE, CORNER_WIDTH, Role};
 use lang_switcher::ui::windows::corner::{Id, describe};
 
 const MEASURE: FixedAdvance = FixedAdvance(0.5);
+
+/// The strings of the product binary, built beside the tests — as `tests\ui_settings.rs` takes them.
+#[cfg(feature = "testing")]
+fn with_product_strings() {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_AS_DATAFILE, LoadLibraryExW};
+    use windows::core::PCWSTR;
+
+    static PRODUCT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let raw = *PRODUCT.get_or_init(|| {
+        let exe = std::env::current_exe()
+            .expect("the test executable has a path")
+            .parent()
+            .and_then(std::path::Path::parent)
+            .expect("the test executable lives in <target>\\debug\\deps")
+            .join("LangSwitcher.exe");
+        let path: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: a NUL-terminated path owned by this frame; mapped for its resources only.
+        let module =
+            unsafe { LoadLibraryExW(PCWSTR(path.as_ptr()), None, LOAD_LIBRARY_AS_DATAFILE) }
+                .expect("the product binary opens as a data file");
+        module.0 as usize
+    });
+    lang_switcher::settings::set_resource_module(HMODULE(std::ptr::without_provenance_mut(raw)));
+}
 
 fn content(main: &str, second: &str) -> Content {
     Content {
         about: "Обновлено".to_owned(),
         title: "Lang Switcher обновлён до 1.8.0".to_owned(),
         text: "Флаг раскладки теперь у часов.".to_owned(),
+        note: None,
         link: None,
         main: (main.to_owned(), Action::Close),
         second: Some((second.to_owned(), Action::Close)),
+        third: None,
         picture: false,
         check: Some("Больше не показывать окна обновлений".to_owned()),
     }
@@ -114,6 +143,81 @@ fn long_labels_put_the_buttons_one_under_another_main_first() {
         "the main is not above the second"
     );
     assert!((main.w - second.w).abs() < 0.5, "not the same width");
+}
+
+/// ⭐ **T-128-4 (the mock-up 208.263): the hint of the tray icon** — the line about the indicator of
+/// Windows stands under the text, `CORNER_NOTE_GAP` apart, in the column of the text; with a third
+/// button the three stand one under another at the full width even when short labels would share a
+/// row — «Открыть Параметры Windows», «Как скрыть РУС/ENG», «Понятно» — in Hebrew too. A window of
+/// two buttons keeps its row.
+#[test]
+fn the_hint_of_the_icon_has_its_note_and_its_three_buttons_one_under_another() {
+    let mut hint = content("Открыть", "Понятно");
+    hint.check = None;
+    hint.note = Some("Индикатор языка Windows (РУС/ENG) теперь лишний.".to_owned());
+    hint.third = Some(("Как скрыть".to_owned(), Action::Close));
+    let full = CORNER_WIDTH.0 - CORNER_PAD.left.0 - CORNER_PAD.right.0;
+
+    for rtl in [false, true] {
+        let layout = laid(&hint, rtl);
+        let (main, third, second) = (
+            rect_of(&layout, Id::Main),
+            rect_of(&layout, Id::Third),
+            rect_of(&layout, Id::Second),
+        );
+        assert!(
+            main.bottom() <= third.y && third.bottom() <= second.y,
+            "rtl {rtl}: not the main, the third, the second one under another: {main:?} {third:?} {second:?}"
+        );
+        assert!(
+            (third.y - main.bottom() - CORNER_BUTTON_GAP.0).abs() < 0.5
+                && (second.y - third.bottom() - CORNER_BUTTON_GAP.0).abs() < 0.5,
+            "rtl {rtl}: the gaps are not the passport's"
+        );
+        for button in [main, third, second] {
+            assert!(
+                (button.w - full).abs() < 0.5,
+                "rtl {rtl}: {button:?} not at the full width"
+            );
+        }
+
+        let texts: Vec<Rect> = layout
+            .items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item.part,
+                    Part::Text {
+                        role: Role::CornerText,
+                        ..
+                    }
+                )
+            })
+            .map(|item| item.rect)
+            .collect();
+        assert_eq!(texts.len(), 2, "rtl {rtl}: the text and its note");
+        assert!(
+            (texts[1].y - texts[0].bottom() - CORNER_NOTE_GAP.0).abs() < 0.5,
+            "rtl {rtl}: the note is not {} under the text: {:?} {:?}",
+            CORNER_NOTE_GAP.0,
+            texts[0],
+            texts[1]
+        );
+        assert!(
+            (texts[1].x - texts[0].x).abs() < 0.5,
+            "rtl {rtl}: not the column of the text"
+        );
+        assert!(
+            texts[1].bottom() <= main.y,
+            "rtl {rtl}: the note runs into the buttons"
+        );
+    }
+
+    let two = laid(&content("Открыть", "Понятно"), false);
+    assert!(
+        (rect_of(&two, Id::Main).y - rect_of(&two, Id::Second).y).abs() < 0.5,
+        "a window of two buttons keeps its row"
+    );
 }
 
 /// The sizes of the window in the corner are the passport's whatever the screen: the title 15,
@@ -245,15 +349,202 @@ fn print_the_windows_in_the_corner() {
     }
 }
 
+/// ⭐ Prints the hint of the tray icon into `LANGSW_UI_HINT_DIR` for C3 of stage E128 (T-128-4) —
+/// the windows of the catalogue whose names start with «corner hint» (the flag and the letters,
+/// Windows 11 and 10, under ^ and on the taskbar), in the words of the program: Russian, Malayalam
+/// (the widest) and Hebrew (mirrored) — or `LANGSW_UI_HINT_LANGS` — both themes, 100 and 125 %. The
+/// height and the k of the popup as the host takes them: the width of the passport, the height grown
+/// twice by what the layout asks, k of the language and the class of that size.
+#[cfg(feature = "testing")]
+#[test]
+fn print_the_hints_of_the_tray_icon() {
+    use lang_switcher::settings::Language;
+    use lang_switcher::ui::canvas::{Canvas, Mode};
+    use lang_switcher::ui::elements::{self, Look, State};
+    use lang_switcher::ui::fit;
+    use lang_switcher::ui::text::{Direction, Text};
+    use lang_switcher::ui::tokens::{Color, Theme};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+
+    let Some(folder) = std::env::var_os("LANGSW_UI_HINT_DIR") else {
+        return;
+    };
+    with_product_strings();
+    // SAFETY: the apartment of this test's thread, for the whole test (`Art` outlives each canvas).
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let mut art = lang_switcher::ui::art::Art::new();
+    let folder = std::path::Path::new(&folder);
+    std::fs::create_dir_all(folder).expect("the folder of the pictures");
+    let tags = std::env::var("LANGSW_UI_HINT_LANGS").unwrap_or_else(|_| "ru,ml,he".to_owned());
+    let mut lines = Vec::new();
+
+    for tag in tags.split(',').map(str::trim) {
+        let language = Language::ALL
+            .into_iter()
+            .find(|language| language.tag() == tag)
+            .unwrap_or_else(|| panic!("no language {tag}"));
+        let rtl = language.is_rtl();
+        let direction = if rtl {
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
+        };
+        let text = Text::new(language.tag(), direction).expect("DirectWrite");
+        for (state, window) in lang_switcher::ui::windows::catalogue(language)
+            .into_iter()
+            .filter(|(name, _)| name.starts_with("corner hint"))
+        {
+            let mut h = 400.0;
+            for _ in 0..2 {
+                let size = client_size(CORNER_WIDTH.0, h);
+                let k = fit::k_for(language.tag(), size.class);
+                h = (h + lay_out(&window, size, k, rtl, &text).shortfall.h).max(1.0);
+            }
+            let size = client_size(CORNER_WIDTH.0, h);
+            let k = fit::k_for(language.tag(), size.class);
+            let layout = lay_out(&window, size, k, rtl, &text);
+            lines.push(format!(
+                "{state}|{tag}|{:.0}x{:.0}|k {k:.3}|fits {}|over {:.1}",
+                size.w,
+                size.h,
+                layout.shortfall.fits(),
+                layout.shortfall.w
+            ));
+            for theme in [Theme::Light, Theme::Dark] {
+                for scale in [1.0_f32, 1.25] {
+                    let look = Look {
+                        theme,
+                        rtl,
+                        b: layout.b,
+                        h: size.h,
+                        text: &text,
+                    };
+                    let mut canvas =
+                        Canvas::in_memory(size.w, size.h, scale, Mode::Direct2D).expect("a canvas");
+                    canvas.frame_with(Some(&mut art), |painter| {
+                        painter.clear(Color::Bg.get(theme));
+                        for item in &layout.items {
+                            elements::draw(painter, &look, &item.part, item.rect, State::NORMAL);
+                        }
+                    });
+                    let shade = if theme == Theme::Dark {
+                        "dark"
+                    } else {
+                        "light"
+                    };
+                    let file = folder.join(format!(
+                        "{}-{tag}-{shade}-{}.png",
+                        state.replace(' ', "-"),
+                        (scale * 100.0).round() as u32
+                    ));
+                    canvas.save_png(&file).expect("the picture is written");
+                }
+            }
+        }
+    }
+    std::fs::write(folder.join("hint-layouts.txt"), lines.join("\r\n")).expect("the list");
+}
+
+/// The points of the stand of stage E128 (T-128-6, part D) into `LANGSW_STAND_OUT`, in points of the layout: the three
+/// segments of «Значок в трее» of «Общие» at the client size of the settings window on the stand (`LANGSW_STAND_SETTINGS` —
+/// «w,h» in points), and the size and the buttons of each state of the hint — in the language `LANGSW_STAND_LANG`. The
+/// layouts are the host's: k of the language and the class of the size; the popup grown twice by what the layout asks.
+#[cfg(feature = "testing")]
+#[test]
+fn print_the_points_for_the_stand() {
+    use lang_switcher::settings::Language;
+    use lang_switcher::ui::fit;
+    use lang_switcher::ui::text::{Direction, Text};
+
+    let Some(out) = std::env::var_os("LANGSW_STAND_OUT") else {
+        return;
+    };
+    with_product_strings();
+    let tag = std::env::var("LANGSW_STAND_LANG").unwrap_or_else(|_| "ru".to_owned());
+    let language = Language::ALL
+        .into_iter()
+        .find(|language| language.tag() == tag)
+        .unwrap_or_else(|| panic!("no language {tag}"));
+    let rtl = language.is_rtl();
+    let direction = if rtl {
+        Direction::RightToLeft
+    } else {
+        Direction::LeftToRight
+    };
+    let text = Text::new(language.tag(), direction).expect("DirectWrite");
+    let mut lines = Vec::new();
+
+    let (w, h) = std::env::var("LANGSW_STAND_SETTINGS")
+        .ok()
+        .and_then(|size| {
+            let (w, h) = size.split_once(',')?;
+            Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?))
+        })
+        .expect("LANGSW_STAND_SETTINGS = w,h in points");
+    let size = client_size(w, h);
+    let k = fit::k_for(language.tag(), size.class);
+    for (name, window) in lang_switcher::ui::windows::settings::states(language) {
+        if name != "settings General" {
+            continue;
+        }
+        let layout = fit::emergency(&window, size, k, rtl, &text);
+        for item in &layout.items {
+            if let Part::Segment { index, label, .. } = &item.part
+                && item.id == Some(lang_switcher::ui::windows::settings::Id::TrayIcon)
+            {
+                let r = item.rect;
+                lines.push(format!(
+                    "segment {index} {:.1} {:.1} {:.1} {:.1} {label}",
+                    r.x, r.y, r.w, r.h
+                ));
+            }
+        }
+    }
+
+    for (state, window) in lang_switcher::ui::windows::catalogue(language)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("corner hint"))
+    {
+        let mut h = 400.0;
+        for _ in 0..2 {
+            let size = client_size(CORNER_WIDTH.0, h);
+            let k = fit::k_for(language.tag(), size.class);
+            h = (h + lay_out(&window, size, k, rtl, &text).shortfall.h).max(1.0);
+        }
+        let size = client_size(CORNER_WIDTH.0, h);
+        let k = fit::k_for(language.tag(), size.class);
+        let layout = lay_out(&window, size, k, rtl, &text);
+        let mut line = format!(
+            "hint {} size {:.1} {:.1}",
+            state.replace(' ', "-"),
+            size.w,
+            size.h
+        );
+        for item in &layout.items {
+            if let (Part::Button { label, .. }, Some(id)) = (&item.part, item.id) {
+                let r = item.rect;
+                line.push_str(&format!(
+                    " | button {id} {:.1} {:.1} {:.1} {:.1} {label}",
+                    r.x, r.y, r.w, r.h
+                ));
+            }
+        }
+        lines.push(line);
+    }
+    std::fs::write(out, lines.join("\r\n")).expect("the points");
+}
+
 #[cfg(feature = "testing")]
 fn hint(title: &str, main: &str, second: &str) -> Content {
     Content {
         about: "Флаг".to_owned(),
         title: title.to_owned(),
         text: "Щёлкните по флагу, чтобы выбрать раскладку из списка.".to_owned(),
+        note: None,
         link: None,
         main: (main.to_owned(), Action::Close),
         second: Some((second.to_owned(), Action::Close)),
+        third: None,
         picture: false,
         check: None,
     }
@@ -265,9 +556,11 @@ fn letter(title: &str, main: &str, second: &str) -> Content {
         about: "Письмо".to_owned(),
         title: title.to_owned(),
         text: "Новости Lang Switcher и ответы на вопросы.".to_owned(),
+        note: None,
         link: Some(("Все письма".to_owned(), "letters")),
         main: (main.to_owned(), Action::Close),
         second: Some((second.to_owned(), Action::Close)),
+        third: None,
         picture: false,
         check: None,
     }

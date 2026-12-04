@@ -323,6 +323,12 @@ END
 #define IDS_TRAY_ICON_PLAIN     3441
 #define IDS_TRAY_ICON_FLAG      3442
 #define IDS_TRAY_ICON_LETTERS   3443
+#define IDS_CORNER_LETTERS      3447
+#define IDS_HINT_TITLE_LETTERS  3448
+#define IDS_HINT_TEXT_LETTERS   3449
+#define IDS_HINT_TEXT_LETTERS_10 3450
+#define IDS_HINT_INDICATOR      3451
+#define IDS_HINT_HIDE           3452
 #define IDS_MENU_WHATSNEW       3278
 #define IDS_UPDATES_SWITCH      3279
 // Stage E119, task T-119-10: the line of «От автора» when the feed is off in the file -- the first of 3296.. (3293..3295 are E120's).

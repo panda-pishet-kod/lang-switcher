@@ -313,11 +313,13 @@ pub enum Node<I> {
     /// The header of the window in the corner: the program's icon, «LANG SWITCHER · `about`» and
     /// the ✕ that closes it.
     CornerHeader { about: String, close: I },
-    /// The message of the window in the corner: the picture of the window beside a title, a text
-    /// and a link.
+    /// The message of the window in the corner: the picture of the window beside a title, a text,
+    /// its second paragraph (`note`, the line of the hint about the indicator of Windows, T-128-4) and
+    /// a link.
     Message {
         title: String,
         words: String,
+        note: Option<String>,
         link: Option<(I, String)>,
     },
     /// The picture of «Обновлено»: the strip of the taskbar with the person's flag, at one moment
@@ -559,9 +561,15 @@ impl<I> Node<I> {
                 about,
                 close: f(close),
             },
-            Node::Message { title, words, link } => Node::Message {
+            Node::Message {
                 title,
                 words,
+                note,
+                link,
+            } => Node::Message {
+                title,
+                words,
+                note,
                 link: link.map(|(id, text)| (f(id), text)),
             },
             Node::Taskbar(picture) => Node::Taskbar(picture),
@@ -718,9 +726,17 @@ impl<I> Node<I> {
                 .iter_mut()
                 .for_each(|row| f(Role::Body, &mut row.label)),
             Node::CornerHeader { about, .. } => f(Role::CornerHeader, about),
-            Node::Message { title, words, link } => {
+            Node::Message {
+                title,
+                words,
+                note,
+                link,
+            } => {
                 f(Role::CornerTitle, title);
                 f(Role::CornerText, words);
+                if let Some(note) = note {
+                    f(Role::CornerText, note);
+                }
                 if let Some((_, link)) = link {
                     f(Role::Link, link);
                 }

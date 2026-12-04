@@ -41,8 +41,8 @@ use crate::ui::tokens::{
 use crate::ui::tokens::{BRAND_GAP, BRAND_NAME_WEIGHT, Face};
 use crate::ui::tokens::{
     CORNER_ART, CORNER_BUTTON, CORNER_BUTTON_GAP, CORNER_BUTTON_MIN_HEIGHT, CORNER_GAP,
-    CORNER_HEADER_ROW, CORNER_ICON, CORNER_ICON_GAP, CORNER_MAIN_SHARE, CORNER_PAD, CORNER_PICTURE,
-    CORNER_SECOND_SHARE, CORNER_TITLE_GAP,
+    CORNER_HEADER_ROW, CORNER_ICON, CORNER_ICON_GAP, CORNER_MAIN_SHARE, CORNER_NOTE_GAP,
+    CORNER_PAD, CORNER_PICTURE, CORNER_SECOND_SHARE, CORNER_TITLE_GAP,
 };
 use crate::ui::tokens::{KEY_BOTTOM, KEY_PAD};
 use crate::ui::tokens::{
@@ -1479,9 +1479,12 @@ impl<I: Copy> Placer<'_, I> {
                 self.push(Part::Taskbar(picture.clone()), Rect::new(x, y, w, h), None);
                 h
             }
-            Node::Message { title, words, link } => {
-                self.message(title, words, link.as_ref(), x, y, w)
-            }
+            Node::Message {
+                title,
+                words,
+                note,
+                link,
+            } => self.message(title, (words, note.as_deref()), link.as_ref(), (x, y, w)),
             Node::Link { id, words } => {
                 let style = self.style(Role::Link);
                 let width = self.width_of(style, words).min(w);
@@ -1563,15 +1566,13 @@ impl<I: Copy> Placer<'_, I> {
     }
 
     /// The message of the window in the corner: its picture in a circle at the start, the title,
-    /// the text and the link beside it.
+    /// the text, its second paragraph `CORNER_NOTE_GAP` under it (T-128-4) and the link beside it.
     fn message(
         &mut self,
         title: &str,
-        text: &str,
+        (text, note): (&str, Option<&str>),
         link: Option<&(I, String)>,
-        x: f32,
-        y: f32,
-        w: f32,
+        (x, y, w): (f32, f32, f32),
     ) -> f32 {
         let circle = CORNER_ART.0;
         let (mut column_x, mut column_w) = (x, w);
@@ -1590,6 +1591,17 @@ impl<I: Copy> Placer<'_, I> {
             column_w,
             Wrap::Words,
         );
+        if let Some(note) = note {
+            h += CORNER_NOTE_GAP.0;
+            h += self.text(
+                Role::CornerText,
+                note,
+                column_x,
+                y + h,
+                column_w,
+                Wrap::Words,
+            );
+        }
         if let Some((id, label)) = link {
             let style = self.style(Role::Link);
             let line = style.line_height();
@@ -1608,8 +1620,32 @@ impl<I: Copy> Placer<'_, I> {
     }
 
     /// The buttons of the window in the corner: the second one share at the start, the main two
-    /// at the end; one under another, the main first, when a label does not fit its share.
+    /// at the end; one under another, the main first, when a label does not fit its share. Three
+    /// buttons (the hint of the tray icon, T-128-4) stand one under another always, as the mock-up
+    /// 208.263 has them: the main, then the framed ones in their order.
     fn corner_buttons(&mut self, buttons: &[Node<I>], x: f32, y: f32, w: f32) -> f32 {
+        if buttons.len() > 2 {
+            let gap = CORNER_BUTTON_GAP.0;
+            let (main, framed): (Vec<&Node<I>>, Vec<&Node<I>>) = buttons.iter().partition(|node| {
+                matches!(
+                    node,
+                    Node::Button {
+                        kind: ButtonKind::Primary,
+                        ..
+                    }
+                )
+            });
+            let mut h = 0.0;
+            for (index, node) in main.into_iter().chain(framed).enumerate() {
+                if index > 0 {
+                    h += gap;
+                }
+                let node_h = self.button_size(node).1.max(CORNER_BUTTON_MIN_HEIGHT.0);
+                self.button(node, Rect::new(x, y + h, w, node_h));
+                h += node_h;
+            }
+            return h;
+        }
         let main = buttons.iter().find(|node| {
             matches!(
                 node,

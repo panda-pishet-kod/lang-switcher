@@ -4943,6 +4943,7 @@ pub fn notice_content_in(language: Language, letter: Letter) -> Option<crate::co
         about: text(IDS_CORNER_LETTER),
         title: text(title),
         text: text(words),
+        note: None,
         link: None,
         main: (text(IDS_LETTERS_OPEN), crate::corner::Action::Close),
         second: match letter {
@@ -4952,6 +4953,7 @@ pub fn notice_content_in(language: Language, letter: Letter) -> Option<crate::co
             Letter::Card(_) => Some((text(IDS_CLOSE), crate::corner::Action::Close)),
             Letter::Welcome | Letter::Update => None,
         },
+        third: None,
         picture: false,
         check: None,
     })
