@@ -6,8 +6,9 @@ page. Dates are the days the releases were published (UTC).
 
 ## 2.0.0 — не выпущено
 
-- Replace symbols: a third hotkey, «Replace symbols», off by default. Turned on through a warning in the section
-  «Hotkeys» (until now «Hotkey»), it replaces the combination at the end of what is typed — `(c)` → ©, `3/4` → ¾,
+- Replace symbols: a third hotkey, «Replace symbols», off by default. Turned on through a warning in the new section
+  «Extra keys» of the settings (right after «Hotkeys», until now «Hotkey»), it replaces the combination
+  at the end of what is typed — `(c)` → ©, `3/4` → ¾,
   `->` → → and 27 more — or every combination in the selected text; a second press right after a replacement of
   the typed text puts it back. The same keys typed in the Russian layout work too. Not autocorrection: nothing is
   replaced while you type. The layout is not switched. A password field and the programs of «Exceptions» are left

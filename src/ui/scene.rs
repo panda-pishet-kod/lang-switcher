@@ -192,11 +192,6 @@ pub enum Node<I> {
     Triple(Box<Node<I>>, Box<Node<I>>, Box<Node<I>>),
     /// Takes the rest of the height of its column.
     Fill(Box<Node<I>>),
-    /// ⭐ **A section whose body may scroll in any window** — решение 208.261 (stage E124): when the
-    /// window still lacks height after the steps of giving way, its body scrolls as the body of a small
-    /// screen does (208.198, one body), whatever the size. Laid out as what it holds; the section
-    /// «Горячие клавиши» of the settings alone carries it.
-    Scrolls(Box<Node<I>>),
     /// A surface with the padding of its kind around what it holds.
     Surface(Surface, Box<Node<I>>),
     /// A group of rows (passport §3 «Группа строк», 208.209, AUDIT-180 О3): the rows in one frame of
@@ -415,7 +410,6 @@ impl<I> Node<I> {
             Node::Pair(a, b) => Node::Pair(one(a), one(b)),
             Node::Triple(a, b, c) => Node::Triple(one(a), one(b), one(c)),
             Node::Fill(node) => Node::Fill(one(node)),
-            Node::Scrolls(node) => Node::Scrolls(one(node)),
             Node::Surface(kind, node) => Node::Surface(kind, one(node)),
             Node::Steps(current, steps) => Node::Steps(current, all(steps)),
             Node::Header {
@@ -620,7 +614,7 @@ impl<I> Node<I> {
                 b.texts_mut(f);
                 c.texts_mut(f);
             }
-            Node::Fill(node) | Node::Scrolls(node) | Node::Surface(_, node) => node.texts_mut(f),
+            Node::Fill(node) | Node::Surface(_, node) => node.texts_mut(f),
             Node::Header {
                 eyebrow,
                 title,
@@ -882,7 +876,7 @@ impl<I: PartialEq> Node<I> {
                 .options(id)
                 .or_else(|| b.options(id))
                 .or_else(|| c.options(id)),
-            Node::Fill(node) | Node::Scrolls(node) | Node::Surface(_, node) => node.options(id),
+            Node::Fill(node) | Node::Surface(_, node) => node.options(id),
             _ => None,
         }
     }

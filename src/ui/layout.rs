@@ -647,9 +647,8 @@ fn lay_out_in<I: Copy>(
     }
 
     // 208.198: a small screen scrolls the body that still lacks height after the steps of giving way;
-    // a lack across stays a lack. ⭐ 208.261 (stage E124): and so does, in any window, a body that holds
-    // a section marked [`Node::Scrolls`] — the section «Горячие клавиши» of the settings alone.
-    if gives_way && (size.scrolls || may_scroll(&window.body)) && shortfall.h > 0.0 {
+    // a lack across stays a lack.
+    if gives_way && size.scrolls && shortfall.h > 0.0 {
         place.scroll = true;
         place.out.clear();
         place.over = 0.0;
@@ -675,18 +674,6 @@ fn lay_out_in<I: Copy>(
         shortfall,
         step,
         scroll,
-    }
-}
-
-/// ⭐ **Whether `node` holds a section that may scroll in any window** — [`Node::Scrolls`], решение
-/// 208.261. Looked for down the blocks a body is built of (columns, rows, fills), never inside a
-/// control.
-pub fn may_scroll<I>(node: &Node<I>) -> bool {
-    match node {
-        Node::Scrolls(_) => true,
-        Node::Column(children) | Node::Rows(children) => children.iter().any(may_scroll),
-        Node::Fill(child) => may_scroll(child),
-        _ => false,
     }
 }
 
@@ -1211,18 +1198,8 @@ impl<I: Copy> Placer<'_, I> {
             Node::Column(children) if matches!(children.first(), Some(Node::Header { .. })) => {
                 let head = self.node(&children[0], x, top, column, None);
                 under = top + head + self.em(BLOCK_GAP);
-                // ⭐ 208.261: what stands out of the flow — the sections of a wide window of the settings
-                // in their panel — stands still, as the head does: placed before the scrolled elements
-                // begin. A narrow window has nothing out of the flow, and its body is as before.
-                let (still, flowing): (Vec<Node<I>>, Vec<Node<I>>) = children[1..]
-                    .iter()
-                    .cloned()
-                    .partition(|child| self.out_of_flow(child));
-                for child in &still {
-                    self.node(child, x, under, column, None);
-                }
                 start = self.out.len();
-                content = self.column(&flowing, x, under, column, None, self.em(BLOCK_GAP));
+                content = self.column(&children[1..], x, under, column, None, self.em(BLOCK_GAP));
             }
             body => {
                 start = self.out.len();
@@ -1259,8 +1236,6 @@ impl<I: Copy> Placer<'_, I> {
                 let h = self.node(child, x, y, w, slot);
                 slot.map_or(h, |slot| slot.max(h))
             }
-            // 208.261: laid out as what it holds — whether the body scrolls is decided by `layout`.
-            Node::Scrolls(child) => self.node(child, x, y, w, slot),
             Node::Surface(kind, child) => self.surface(*kind, child, x, y, w, slot),
             Node::Group(rows) => self.group(rows, x, y, w, slot),
             Node::Steps(current, steps) => {

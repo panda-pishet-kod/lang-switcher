@@ -1,8 +1,8 @@
 //! The window of the settings (FR-92) on the shell.
 //!
-//! Five sections — «Общие», «Горячая клавиша», «Раскладки», «Исключения», «Диагностика» — and one
-//! button, «Закрыть». **Every change acts at once:** a switch, a segment, a choice, a check box of
-//! a list, «Выше» and «Ниже», «Добавить» and «Удалить» each put the new configuration in force the
+//! Six sections — «Общие», «Горячие клавиши», «Дополнительные клавиши», «Раскладки», «Исключения»,
+//! «Диагностика» — and one button, «Закрыть». **Every change acts at once:** a switch, a segment, a
+//! choice, a check box of a list, «Выше» and «Ниже», «Добавить» and «Удалить» each put the new configuration in force the
 //! way «Применить» did — written to the file and published to the thread of the input — and there
 //! is no draft in the window. When the file refuses a change, the change is stepped back and a
 //! note says so at the top of the section.
@@ -62,6 +62,8 @@ pub enum Id {
     Translation,
     Theme,
     Hotkey,
+    /// ⭐ «Дополнительные клавиши» — решение 208.263 (stage E124): the keys one turns on if one wants them.
+    Extra,
     HotkeySet,
     Mode,
     PairSource,
@@ -121,6 +123,8 @@ fn site() -> String {
 pub enum Section {
     General,
     Hotkey,
+    /// ⭐ «Дополнительные клавиши» — решение 208.263 (stage E124): the keys one turns on if one wants them.
+    Extra,
     Layouts,
     Exclusions,
     Diagnostics,
@@ -130,6 +134,7 @@ impl Section {
     pub const ALL: &'static [Self] = &[
         Self::General,
         Self::Hotkey,
+        Self::Extra,
         Self::Layouts,
         Self::Exclusions,
         Self::Diagnostics,
@@ -139,6 +144,7 @@ impl Section {
         match self {
             Self::General => IDS_GROUP_GENERAL,
             Self::Hotkey => IDS_GROUP_HOTKEY,
+            Self::Extra => settings::IDS_GROUP_EXTRA_KEYS,
             Self::Layouts => IDS_GROUP_LAYOUTS,
             Self::Exclusions => IDS_GROUP_EXCLUSIONS,
             Self::Diagnostics => IDS_GROUP_DIAGNOSTICS,
@@ -150,12 +156,36 @@ impl Section {
         match self {
             Self::General => IDS_SECTION_GENERAL_SUB,
             Self::Hotkey => IDS_SECTION_HOTKEY_SUB,
+            Self::Extra => settings::IDS_SECTION_EXTRA_KEYS_SUB,
             Self::Layouts => IDS_SECTION_LAYOUTS_SUB,
             Self::Exclusions => IDS_SECTION_EXCLUSIONS_SUB,
             Self::Diagnostics => IDS_SECTION_DIAGNOSTICS_SUB,
         }
     }
 }
+
+/// ⭐ **One key of «Дополнительные клавиши»** — решение 208.263: what its group is made of. The key it
+/// sets, its switch and the label of it, the line under the switch while it is off, and the link at
+/// the end of its lines with the words of it. The fourth key is one more of these in [`EXTRA_KEYS`].
+struct ExtraKey {
+    target: CaptureTarget,
+    switch: Id,
+    label: u16,
+    hint_off: u16,
+    link: Option<(Id, u16)>,
+}
+
+/// The third key, «Заменить знаки» (FR-105): its lines end with «Какие знаки заменяются».
+const REPLACE_KEY: ExtraKey = ExtraKey {
+    target: CaptureTarget::Replace,
+    switch: Id::ReplaceOn,
+    label: settings::IDS_REPLACE_LABEL,
+    hint_off: settings::IDS_REPLACE_HINT_OFF,
+    link: Some((Id::ReplaceLink, settings::IDS_REPLACE_LINK)),
+};
+
+/// The groups of «Дополнительные клавиши», in their order.
+const EXTRA_KEYS: [&ExtraKey; 1] = [&REPLACE_KEY];
 
 /// What puts a configuration in force and answers whether the file took it: in the product
 /// `tray::apply_settings_now`, the road «Применить» took.
@@ -455,11 +485,6 @@ impl Settings {
     /// it (the mock-up, В-5). The mode set does not assign the second key and arms no capture: the
     /// field says «Не задана» in the colour of a hint till «Задать».
     fn hotkey(&self) -> Vec<Node<Id>> {
-        // ⭐ FR-105, п. 2 of the TZ of E124: the warning of turning the third key on is the question of
-        // the section — the segment and every group step aside, as for the warning of a lone `Ctrl`.
-        if self.replace_warning {
-            return vec![self.replace_warning_note()];
-        }
         let two = self.config.switch_hotkey.enabled;
         // While the warning about a single `Ctrl` waits for the choice it is the question of the
         // section: the segment and the first group step aside, so that the warning fits the window
@@ -471,8 +496,7 @@ impl Settings {
         let shown = |target| match (self.ctrl_alt_warning, self.ctrl_warning) {
             (Some(waiting), _) => waiting == target,
             (None, Some(_)) if two => target == CaptureTarget::Switch,
-            // FR-105: the third key stands in either mode; the second only with two keys.
-            _ => target != CaptureTarget::Switch || two,
+            _ => target == CaptureTarget::Fix || two,
         };
         let mut nodes = Vec::new();
         if !warning {
@@ -492,43 +516,70 @@ impl Settings {
         if two && shown(CaptureTarget::Switch) {
             nodes.extend(self.key_group(CaptureTarget::Switch, two));
         }
-        if shown(CaptureTarget::Replace) {
-            nodes.extend(self.replace_group(two));
-        }
         nodes
     }
 
-    /// ⭐ **The third key, «Заменить знаки»** — FR-105, stage E124, the mock-up of 208.259: a group of
-    /// its own under the two, its switch with the label «НОВОЕ» (as the flag in the tray). Off — the
-    /// switch and the line of what it does; on — the field, «Задать» and the line of what it does;
-    /// either line ends with the link «Какие знаки заменяются».
-    fn replace_group(&self, two: bool) -> Vec<Node<Id>> {
-        let on = self.config.replace_hotkey.enabled;
+    /// ⭐ **«Дополнительные клавиши»** — решение 208.263 (stage E124, the mock-up, variant А): the keys
+    /// one turns on only if one wants them, after «Горячие клавиши», each a group of one body
+    /// ([`Self::extra_group`]). The warning of turning a key on is the question of the section, and so
+    /// is the warning about the tap of `Ctrl+Alt` of one of them: the other groups step aside. The
+    /// fourth key («Сменить регистр») is one more [`ExtraKey`] in [`EXTRA_KEYS`].
+    fn extra_keys(&self) -> Vec<Node<Id>> {
+        if self.replace_warning {
+            return vec![self.replace_warning_note()];
+        }
+        EXTRA_KEYS
+            .iter()
+            .filter(|key| {
+                self.ctrl_alt_warning
+                    .is_none_or(|waiting| waiting == key.target)
+            })
+            .flat_map(|key| self.extra_group(key))
+            .collect()
+    }
+
+    /// Whether the extra key of `target` is on.
+    fn extra_on(&self, target: CaptureTarget) -> bool {
+        match target {
+            CaptureTarget::Replace => self.config.replace_hotkey.enabled,
+            CaptureTarget::Fix | CaptureTarget::Switch => false,
+        }
+    }
+
+    /// ⭐ **The group of one extra key** — FR-105, the mock-up of 208.259: its switch with the label
+    /// «НОВОЕ» (as the flag in the tray). Off — the switch and the line of what it does; on — the field,
+    /// «Задать» and the line of what it does ([`Self::key_group`]); either line ends with its link.
+    fn extra_group(&self, key: &ExtraKey) -> Vec<Node<Id>> {
+        let on = self.extra_on(key.target);
         let mut nodes = vec![Node::Group(vec![Node::Toggle {
-            id: Id::ReplaceOn,
-            label: self.line(settings::IDS_REPLACE_LABEL),
+            id: key.switch,
+            label: self.line(key.label),
             hint: None,
             on,
             badge: Some(self.line(IDS_NEW_BADGE)),
         }])];
         if on {
-            nodes.extend(self.key_group(CaptureTarget::Replace, two));
+            nodes.extend(self.key_group(key.target, false));
         } else {
-            nodes.push(self.replace_line(settings::IDS_REPLACE_HINT_OFF));
+            nodes.push(self.extra_line(key, key.hint_off));
         }
         nodes
     }
 
-    /// The line of what the third key does, the link to the page of the signs at its end.
-    fn replace_line(&self, words: u16) -> Node<Id> {
-        Node::Linked {
-            role: Role::Small,
-            words: format!(
-                "{} {LINK_BEGIN}{}{LINK_END}",
-                self.line(words),
-                self.line(settings::IDS_REPLACE_LINK)
-            ),
-            id: Id::ReplaceLink,
+    /// The line of what an extra key does, its link at the end — for the third key the page of the
+    /// signs.
+    fn extra_line(&self, key: &ExtraKey, words: u16) -> Node<Id> {
+        match key.link {
+            Some((id, link)) => Node::Linked {
+                role: Role::Small,
+                words: format!(
+                    "{} {LINK_BEGIN}{}{LINK_END}",
+                    self.line(words),
+                    self.line(link)
+                ),
+                id,
+            },
+            None => Node::Text(Role::Small, self.line(words)),
         }
     }
 
@@ -703,7 +754,9 @@ impl Settings {
         match warning {
             Some(warning) => nodes.push(self.ctrl_warning_note(warning)),
             None if quiet => {}
-            None if replace_at_rest => nodes.push(self.replace_line(settings::IDS_REPLACE_HINT_ON)),
+            None if replace_at_rest => {
+                nodes.push(self.extra_line(&REPLACE_KEY, settings::IDS_REPLACE_HINT_ON));
+            }
             None => nodes.push(Node::Text(Role::Small, line)),
         }
         // ⭐ Решение 208.237 п. 4: «Pause + подсказка» — with one key, while it is `Pause` and the line of
@@ -1271,6 +1324,7 @@ impl Content for Settings {
         let mut content = match self.section {
             Section::General => self.general(),
             Section::Hotkey => self.hotkey(),
+            Section::Extra => self.extra_keys(),
             Section::Layouts => self.layouts(),
             Section::Exclusions => self.exclusions(),
             Section::Diagnostics => self.diagnostics(),
@@ -1318,16 +1372,7 @@ impl Content for Settings {
         // section. Its groups a block apart, as the passport (§3 «между блоками 1 B») and the mock-up
         // have them (AUDIT-180b Н1, решения 208.227, 208.230): half a block made a label nearer the
         // group above it than its own field. «Общие» keeps half a block inside its rows.
-        //
-        // ⭐ Решение 208.261 (stage E124): «Горячие клавиши» alone may scroll in any window — with two
-        // keys, the grey notes of two taps and the third group it lacks height in the window that opens;
-        // only when it does not fit, the way the body of a small screen scrolls (208.198, one body).
-        let section = Node::Column(content);
-        body.push(Node::Fill(Box::new(if self.section == Section::Hotkey {
-            Node::Scrolls(Box::new(section))
-        } else {
-            section
-        })));
+        body.push(Node::Fill(Box::new(Node::Column(content))));
 
         Window {
             kind: WindowKind::Settings,
@@ -1831,7 +1876,7 @@ pub mod testing {
     }
 }
 
-/// Every state the window shows, for the instrument of fitting: its five sections, and
+/// Every state the window shows, for the instrument of fitting: its six sections, and
 /// «Раскладки» once more with «Несколько раскладок». The layouts are three common ones, named by
 /// the rule the window names them by.
 pub fn states(language: Language) -> Vec<(String, Window<Id>)> {
@@ -1939,35 +1984,32 @@ pub fn states(language: Language) -> Vec<(String, Window<Id>)> {
         window.describe(),
     ));
     window.capture = None;
-    // ⭐ FR-105, stage E124: the third key — off is every state above; the warning of turning it on
-    // (the other groups aside); on with no key; on with a key, with one key and with two (the tallest
-    // section at rest); a capture of it refused for the first key's main key; and «Состояние» naming
-    // it beside the two.
+    // ⭐ FR-105, stage E124, решение 208.263: the third key in «Дополнительные клавиши» — off is the
+    // state of the section above; the warning of turning it on (the group aside); on with no key; on
+    // with a key; the warning about the tap of `Ctrl+Alt` under its field; a capture of it refused for
+    // the first key's main key; and «Состояние» naming it beside the two.
+    window.section = Section::Extra;
     window.replace_warning = true;
-    all.push((
-        "settings Hotkey replace warning".to_owned(),
-        window.describe(),
-    ));
+    all.push(("settings Extra warning".to_owned(), window.describe()));
     window.replace_warning = false;
     window.config.replace_hotkey.enabled = true;
+    all.push(("settings Extra empty".to_owned(), window.describe()));
+    window.config.replace_hotkey.key = "F8".to_owned();
+    all.push(("settings Extra replace".to_owned(), window.describe()));
+    window.ctrl_alt_warning = Some(CaptureTarget::Replace);
     all.push((
-        "settings Hotkey replace empty".to_owned(),
+        "settings Extra ctrlalt warning".to_owned(),
         window.describe(),
     ));
-    window.config.replace_hotkey.key = "F8".to_owned();
-    all.push(("settings Hotkey replace".to_owned(), window.describe()));
-    window.config.switch_hotkey.enabled = true;
-    all.push(("settings Hotkey two replace".to_owned(), window.describe()));
+    window.ctrl_alt_warning = None;
     window.capture = Some(Capture {
         session: CaptureSession::still(CaptureTarget::Replace, Hotkey::default(), None),
         line: CaptureLine::Refused(Refusal::TakenByFix),
         pair_until: None,
     });
-    all.push((
-        "settings Hotkey replace refusal".to_owned(),
-        window.describe(),
-    ));
+    all.push(("settings Extra refusal".to_owned(), window.describe()));
     window.capture = None;
+    window.config.switch_hotkey.enabled = true;
     window.section = Section::Diagnostics;
     all.push((
         "settings Diagnostics three keys".to_owned(),

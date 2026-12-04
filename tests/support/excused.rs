@@ -162,12 +162,14 @@ pub const UNTRANSLATED: &[Untranslated] = &[Untranslated {
         "IDS_REPLACE_WARN_OFF",
         "IDS_CAPTURE_TAKEN_REPLACE",
         "IDS_STATUS_REPLACE_KEY",
+        "IDS_GROUP_EXTRA_KEYS",
+        "IDS_SECTION_EXTRA_KEYS_SUB",
     ],
     languages: &[],
     category: Some(Category::Wave),
-    until: "волна перевода 2.0.0 (строки 3386…3395, Э124)",
+    until: "волна перевода 2.0.0 (строки 3386…3397, Э124)",
     decision: Some("208.260"),
-    why: "строки третьей клавиши «Заменить знаки» стоят английскими в 64 языках до волны контролёра",
+    why: "строки третьей клавиши «Заменить знаки» и раздела «Дополнительные клавиши» (208.263) стоят английскими в 64 языках до волны контролёра",
 }];
 
 /// The record of `records` that excuses the string `id` of the language `tag`, if there is one.

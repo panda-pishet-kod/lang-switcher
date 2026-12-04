@@ -1840,6 +1840,13 @@ pub const IDS_REPLACE_WARN_OFF: u16 = 3393;
 pub const IDS_CAPTURE_TAKEN_REPLACE: u16 = 3394;
 /// «Замена знаков: {0}» — the line of «Состояние» naming the third key in force.
 pub const IDS_STATUS_REPLACE_KEY: u16 = 3395;
+// ⭐ Решение 208.263 (stage E124): the section «Дополнительные клавиши» after «Горячие клавиши» — the
+// third key moved there from «Горячие клавиши», the fourth joins later. Its title and subtitle; in the
+// 64 languages in English until the wave, as 3386…3395.
+/// «Дополнительные клавиши» — the title of the section and its item in the panel of sections.
+pub const IDS_GROUP_EXTRA_KEYS: u16 = 3396;
+/// «Замена знаков и смена регистра — по своим клавишам, по желанию» — the subtitle of the section.
+pub const IDS_SECTION_EXTRA_KEYS_SUB: u16 = 3397;
 /// «Что нового в {0}…» — the entry of the menu a week after an update, T-119-7.
 pub const IDS_MENU_WHATSNEW: u16 = 3278;
 /// «Сообщать об обновлениях программы» — the switch of «От автора», T-119-10. The last of the block

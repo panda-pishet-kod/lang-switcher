@@ -17,6 +17,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 #[path = "support/resource_script.rs"]
 mod resource_script;
 
+/// The strings excused from translation while their wave comes (208.236 п. 6).
+#[path = "support/excused.rs"]
+mod excused;
+
 /// The registry of the languages — the tables of the tests read it (stage E108, T-108-2).
 #[path = "support/registry.rs"]
 mod registry;
@@ -13343,9 +13347,10 @@ fn a_caption_in_a_script_of_joining_or_stacking_marks_is_drawn_as_one_run() {
         "Thai", "Laoo", "Khmr",
     ];
 
-    const GROUPS: [u16; 6] = [
+    const GROUPS: [u16; 7] = [
         settings::IDS_GROUP_GENERAL,
         settings::IDS_GROUP_HOTKEY,
+        settings::IDS_GROUP_EXTRA_KEYS,
         settings::IDS_GROUP_LAYOUTS,
         settings::IDS_GROUP_EXCLUSIONS,
         settings::IDS_GROUP_DIAGNOSTICS,
@@ -13361,6 +13366,17 @@ fn a_caption_in_a_script_of_joining_or_stacking_marks_is_drawn_as_one_run() {
 
         for id in GROUPS {
             let caption = product.string_of_langid(langid, id);
+
+            // Решение 208.263: the name of «Дополнительные клавиши» stands in English in 64 languages till
+            // the wave of 2.0.0 (the record of `support\excused.rs`) — Latin, spaced rightly; printed,
+            // and checked again once the wave lifts the record.
+            if id == settings::IDS_GROUP_EXTRA_KEYS
+                && let Some(record) =
+                    excused::untranslated(excused::UNTRANSLATED, "IDS_GROUP_EXTRA_KEYS", &tag)
+            {
+                println!("{tag}: {}", excused::untranslated_line(record));
+                continue;
+            }
 
             if settings::caption_takes_tracking(&caption) == one_run {
                 wrong.push(format!(

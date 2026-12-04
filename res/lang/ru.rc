@@ -142,6 +142,8 @@ BEGIN
     IDS_REPLACE_WARN_OFF    "Не включать"
     IDS_CAPTURE_TAKEN_REPLACE "Эта клавиша уже заменяет знаки — выберите другую."
     IDS_STATUS_REPLACE_KEY  "Замена знаков: {0}"
+    IDS_GROUP_EXTRA_KEYS    "Дополнительные клавиши"
+    IDS_SECTION_EXTRA_KEYS_SUB "Замена знаков и смена регистра — по своим клавишам, по желанию"
     IDS_SECTION_LAYOUTS_SUB "Между какими раскладками исправлять текст"
     IDS_SECTION_EXCLUSIONS_SUB "Программы, в которых Lang Switcher не вмешивается"
     IDS_SECTION_DIAGNOSTICS_SUB "Журнал помогает автору разобраться, если что-то пошло не так"

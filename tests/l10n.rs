@@ -697,8 +697,9 @@ fn every_language_file_holds_the_strings_of_english_and_nothing_else() {
     );
     assert_eq!(
         english.strings.len(),
-        318,
-        "FR-105, stage E124: the third hotkey «Заменить знаки» — its label, two lines, the link, the \
+        320,
+        "решение 208.263: the section «Дополнительные клавиши» — its title and subtitle (3396, 3397); \
+         FR-105, stage E124: the third hotkey «Заменить знаки» — its label, two lines, the link, the \
          warning of four and the refusal of a capture, and the line of «Состояние» (3386…3395, 208.260); \
          решение 208.237: the keys of Windows, the tap of Ctrl+Alt and the lines for no Pause \
          (3380…3385, 208.240); решение 208.228: the second hotkey — the twelve of the mock-up, the four of the warning \

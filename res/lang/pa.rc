@@ -137,6 +137,8 @@ BEGIN
     IDS_REPLACE_WARN_OFF    "Don’t turn on"
     IDS_CAPTURE_TAKEN_REPLACE "This key already replaces symbols — choose another."
     IDS_STATUS_REPLACE_KEY  "Symbol replacement: {0}"
+    IDS_GROUP_EXTRA_KEYS    "Extra keys"
+    IDS_SECTION_EXTRA_KEYS_SUB "Symbol replacement and case change — on keys of your own, if you want them"
     IDS_SECTION_LAYOUTS_SUB "ਕਿਹੜੇ ਲੇਆਉਟਾਂ ਵਿਚਕਾਰ ਟੈਕਸਟ ਠੀਕ ਕਰਨਾ ਹੈ"
     IDS_SECTION_EXCLUSIONS_SUB "ਪ੍ਰੋਗਰਾਮ ਜਿਨ੍ਹਾਂ ਵਿੱਚ Lang Switcher ਦਖ਼ਲ ਨਹੀਂ ਦਿੰਦਾ"
     IDS_SECTION_DIAGNOSTICS_SUB "ਲੌਗ ਲੇਖਕ ਨੂੰ ਸਮਝਣ ਵਿੱਚ ਮਦਦ ਕਰਦਾ ਹੈ ਕਿ ਕੀ ਗੜਬੜ ਹੋਈ"

@@ -206,8 +206,9 @@ An older version of the program does not know this section: it works with one ke
 second one when it saves its settings. Nor does it know a tap of `Ctrl+Alt`: version 1.6.1 uses
 `Pause` instead and says under the field that it does not recognize the key.
 
-**Replace symbols — the third key (since 2.0.0).** The group «Replace symbols:» of the section
-«Hotkeys» is off by default. Turning it on first warns that the replace key works in every program —
+**Replace symbols — the third key (since 2.0.0).** The group «Replace symbols:» of the section «Extra
+keys» (right after «Hotkeys») is off by default. Turning it on first warns that the replace key
+works in every program —
 «Turn on anyway» or «Don’t turn on»; the key is set the way the first one is (a single `Ctrl` is not).
 A press replaces the combination at the end of what is typed left of the cursor — `(c)` → ©, `3/4` → ¾,
 `->` → → — or every combination in the selected text; a second press right after a replacement of the
