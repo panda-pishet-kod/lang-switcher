@@ -3355,17 +3355,18 @@ const PBT_SUSPEND: u32 = 0x0004;
 const PBT_RESUME_BY_USER: u32 = 0x0007;
 
 /// The journal line of a power broadcast — **stage E125, task T-125-4** — and, before a sleep,
-/// the journal on the disk brought up to date ([`crate::diag::disk::on_suspend`]). Other power
-/// events (battery, the display) are not the program's business and say nothing.
+/// the full journal brought up to date ([`crate::diag::disk::on_suspend`]). The black box takes
+/// the mark and writes it at once (решение 208.265: сон, гибернация, пробуждение — always).
+/// Other power events (battery, the display) are not the program's business and say nothing.
 fn note_power(event: u32) {
     let name = match event {
-        PBT_SUSPEND => crate::diag::POWER_SUSPEND,
-        PBT_RESUME_BY_USER => crate::diag::POWER_RESUME_BY_USER,
-        code if code == PBT_APMRESUMEAUTOMATIC => crate::diag::POWER_RESUME_AUTOMATIC,
+        PBT_SUSPEND => crate::diag::blackbox::Mark::Suspend,
+        PBT_RESUME_BY_USER => crate::diag::blackbox::Mark::ResumeByUser,
+        code if code == PBT_APMRESUMEAUTOMATIC => crate::diag::blackbox::Mark::ResumeAutomatic,
         _ => return,
     };
     crate::diag::record(
-        crate::diag::Operation::from_name(name),
+        crate::diag::Operation::from_name(name.name()),
         crate::diag::OsCode::NONE,
     );
 
@@ -3373,6 +3374,9 @@ fn note_power(event: u32) {
         && let Some(folder) = crate::diag::log_dir()
         && let Err(error) = crate::diag::disk::on_suspend(&folder)
     {
+        crate::diag::record_write_refused(&error);
+    }
+    if let Err(error) = crate::diag::blackbox::note_and_write(name) {
         crate::diag::record_write_refused(&error);
     }
 }
@@ -3394,18 +3398,23 @@ fn note_session(event: u32) {
 /// хука сторожем и её причина»). The routine tick of the liveness timer puts back a hook that was
 /// there all along twice a minute, and a line for each would be three thousand lines a day of
 /// nothing; so the tick says something only when the hook it found was gone (`routine` false).
+///
+/// The black box takes the same mark — on this thread, the input thread, atomics only — and the UI
+/// thread is asked to write it (`app::WM_APP_BLACK_BOX`, section 6.1).
 fn note_reinstall(reason: Reason, routine: bool) {
     let name = match reason {
-        Reason::DesktopSwitch => crate::diag::HOOK_REINSTALLED_DESKTOP_SWITCH,
-        Reason::SessionChange => crate::diag::HOOK_REINSTALLED_SESSION_CHANGE,
-        Reason::PowerResume => crate::diag::HOOK_REINSTALLED_POWER_RESUME,
-        Reason::Timer | Reason::None if !routine => crate::diag::HOOK_REINSTALLED_WAS_GONE,
+        Reason::DesktopSwitch => crate::diag::blackbox::Mark::HookDesktopSwitch,
+        Reason::SessionChange => crate::diag::blackbox::Mark::HookSessionChange,
+        Reason::PowerResume => crate::diag::blackbox::Mark::HookPowerResume,
+        Reason::Timer | Reason::None if !routine => crate::diag::blackbox::Mark::HookWasGone,
         Reason::Timer | Reason::None => return,
     };
     crate::diag::record(
-        crate::diag::Operation::from_name(name),
+        crate::diag::Operation::from_name(name.name()),
         crate::diag::OsCode::NONE,
     );
+    crate::diag::blackbox::note(name);
+    crate::app::ask_ui_to_write_black_box();
 }
 
 /// The window-procedure entry point of the watchdog, called by `app::window_proc`.

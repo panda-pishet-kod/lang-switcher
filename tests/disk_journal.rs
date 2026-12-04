@@ -1,30 +1,38 @@
-//! Integration tests for **stage E125** — the journal kept on the disk (tasks T-125-3, T-125-4;
-//! ТЗ Э125 п. 4–7).
+//! Integration tests for **stage E125** — the black box, kept always, and the full journal on the
+//! disk, kept on request (tasks T-125-3, T-125-4; решения 208.265, 208.266; ТЗ Э125 п. 4–10).
 //!
 //! What they hold, in the order of the ТЗ:
 //!
-//! * the guard of the stage — a journal that is off creates no file and no folder, whatever is
-//!   asked of the module that writes it;
-//! * a week and no more — lines older than seven days leave the file, with the clock put where
-//!   the test wants it (`LocalMs` is a number, `trimmed` takes «now» as an argument);
-//! * the ceiling of two megabytes — a storm loses its oldest lines first;
-//! * the instrument of lines and bytes a day (`--nocapture` prints them);
-//! * the new names are constants of the closed vocabulary (SEC-07), and recording one with its
-//!   milliseconds does not allocate (NFR-03 — the ring's promise for the input thread);
-//! * a real panic, in a child process with the program's own panic hook, leaves its trace in the
-//!   file, and the next start says the previous run ended abnormally.
+//! * the guard of the stage — with the full journal off, the only file is the black box of at
+//!   most 4 KB, whatever is asked of the module that writes the journal;
+//! * the black box: at most 4 KB and it does not grow; the end of the run by its own road
+//!   (`WM_ENDSESSION` included) is «running no»; a run that did not end so is «ended abnormally»
+//!   at the next start, remembered for a week; the window — not more often than once a day;
+//! * a week — lines older than seven days leave both parts, with the clock put where the test
+//!   wants it (`LocalMs` is a number, `trimmed` takes «now» as an argument);
+//! * the limit — two parts of 256 KB, never more than 512 KB together;
+//! * the three layers against a loop — the fold, the rate, the storm — fed by the test;
+//! * the instrument of a storm with the guard: lines a minute on the disk, the size of the files,
+//!   the size of the box (`--nocapture` prints them);
+//! * the new names are constants of the closed vocabulary (SEC-07), milliseconds are measured by
+//!   `diag` itself, and recording one — or a mark of the box — does not allocate (NFR-03);
+//! * a real panic and a real access violation, in child processes with the program's own hooks,
+//!   leave their trace in the box (and the panic in the full journal), and the next start says the
+//!   previous run ended abnormally.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::Cell;
 use std::alloc::System;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+use lang_switcher::diag::blackbox::{self, Mark};
 use lang_switcher::diag::disk::{
-    self, CEILING_BYTES, DAY_MS, KEEP_DAYS, LocalMs, TRIM_TO_BYTES, own_line, parse_stamp,
-    stamp_text, trimmed,
+    self, DAY_MS, KEEP_DAYS, LIMIT_BYTES, LocalMs, PART_BYTES, PREVIOUS_FILE_NAME, own_line,
+    parse_stamp, stamp_text, trimmed,
 };
-use lang_switcher::diag::{self, Event, Millis, Operation, OsCode};
+use lang_switcher::diag::limit::{self, Limiter, Out};
+use lang_switcher::diag::{self, Event, Millis, Operation, OsCode, Span};
 
 // ---------------------------------------------------------------------------------------
 // A counting allocator — the pattern of `tests\buffer.rs`
@@ -86,7 +94,8 @@ fn allocations_during(action: impl FnOnce()) -> usize {
 // Helpers
 // ---------------------------------------------------------------------------------------
 
-/// The session of the disk journal is one per process: tests that open it go one at a time.
+/// The box and the session of the journal are one per process: tests that open them go one at a
+/// time.
 static SESSION: Mutex<()> = Mutex::new(());
 
 fn session() -> MutexGuard<'static, ()> {
@@ -111,18 +120,42 @@ fn line_at(at: LocalMs, text: &str) -> String {
     own_line(at, text)
 }
 
+/// The names of the files in `folder`, sorted.
+fn files_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// An entry of the ring as a test builds it.
+fn an_event(ordinal: u64, at_ms: u32, name: &str) -> Event {
+    Event {
+        ordinal,
+        at_ms,
+        operation: Operation::from_name(name),
+        code: OsCode::NONE,
+        millis: Millis::NONE,
+    }
+}
+
 // ---------------------------------------------------------------------------------------
-// The guard of the stage — off creates nothing
+// The guard of the stage — the full journal off: only the black box
 // ---------------------------------------------------------------------------------------
 
-/// **The guard of stage E125** (ТЗ Э125 п. 3, «Сторож этапа»): with the journal off — no session
-/// opened, which is what `app::sync_disk_journal` does when `[diagnostics] log_enabled` is false —
-/// every door of the module that writes the file stays shut: the timer's look, the flush before a
-/// sleep, the end of the session, its stop and the trace of a crash create nothing, not even the
-/// folder. As at `df30cf3`, where the only file of the journal was the dump at exit with the
-/// journal on.
+/// **The guard of stage E125** (ТЗ Э125 раздел 3, «Сторож этапа»): with the full journal off — no
+/// session opened, which is what `app::sync_disk_journal` does when `[diagnostics] log_enabled` is
+/// false — every door of the module that writes it stays shut: the timer's look, the flush before
+/// a sleep, the end of the session, its stop and the trace of a crash create nothing. The one file
+/// in the folder is the black box, at most 4 KB.
 #[test]
-fn a_journal_that_is_off_creates_no_file_and_no_folder() {
+fn with_the_journal_off_the_only_file_is_the_black_box() {
     let _gate = session();
     let folder = a_folder("off");
     assert!(!disk::is_open(), "no test may leave the session open");
@@ -135,25 +168,201 @@ fn a_journal_that_is_off_creates_no_file_and_no_folder() {
     disk::tick(&folder).expect("a look with the journal off must answer Ok");
     assert!(!disk::on_suspend(&folder).expect("the flush before a sleep must answer Ok"));
     disk::close_session(&folder).expect("closing a session that is not open must answer Ok");
-    disk::stop_session(&folder);
+    disk::stop_session();
     disk::crash_line(&folder, "panic at nowhere:0, thread none");
-
     diag::set_log_enabled(false);
-    let target = folder.join(diag::LOG_FILE_NAME);
-    assert!(!diag::dump_on_shutdown_to(&target));
-
+    assert!(!diag::dump_on_shutdown_to(
+        &folder.join(diag::LOG_FILE_NAME)
+    ));
     assert!(
         !folder.exists(),
         "the journal is off and something was created at {}",
         folder.display()
     );
+
+    // The black box is kept all the same.
+    blackbox::open(&folder, 19045).expect("the black box");
+    blackbox::note_and_write(Mark::Suspend).expect("a mark of power");
+    blackbox::end().expect("the end");
+    blackbox::forget();
+
+    assert_eq!(files_in(&folder), vec![blackbox::FILE_NAME.to_owned()]);
+    let size = std::fs::metadata(folder.join(blackbox::FILE_NAME))
+        .expect("the box")
+        .len();
+    assert!(
+        size <= blackbox::MAX_BYTES as u64,
+        "the box is {size} bytes"
+    );
+    std::fs::remove_dir_all(&folder).expect("cleanup");
 }
 
 // ---------------------------------------------------------------------------------------
-// A week — решение 208.264 (2)
+// The black box — решение 208.265 (1)
 // ---------------------------------------------------------------------------------------
 
-/// **T-125-3, «старше недели удалено».** The clock is put at noon of 2026-12-04: a line of eight
+/// **T-125-3, «чёрный ящик не больше 4 КБ и не растёт».** A thousand marks of every kind and a
+/// thousand signs of life: the file is rewritten whole, keeps the last [`blackbox::MARKS`] marks
+/// and never passes 4 KB — and its size after the thousandth write is the size after the tenth.
+#[test]
+fn the_black_box_is_at_most_4_kb_and_does_not_grow() {
+    let _gate = session();
+    let folder = a_folder("box-size");
+    blackbox::open(&folder, 19045).expect("the black box");
+    let path = folder.join(blackbox::FILE_NAME);
+
+    let mut sizes = Vec::new();
+    for n in 0..1000 {
+        blackbox::note(Mark::ALL[n % Mark::ALL.len()]);
+        blackbox::alive().expect("the sign of life");
+        sizes.push(std::fs::metadata(&path).expect("the box").len());
+    }
+    let text = std::fs::read_to_string(&path).expect("the box");
+    blackbox::forget();
+
+    let largest = sizes.iter().copied().max().unwrap_or(0);
+    assert!(largest <= blackbox::MAX_BYTES as u64, "{largest} bytes");
+    // The size moves with the lengths of the names of the marks it keeps, around one cycle of
+    // them; the cycle a thousand writes on is the cycle at the start.
+    let window = |from: usize| sizes[from..from + 100].iter().copied().max();
+    assert_eq!(window(50), window(900), "the box grew");
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.starts_with("mark "))
+            .count(),
+        blackbox::MARKS
+    );
+    assert!(text.contains("running yes"), "{text}");
+    std::fs::remove_dir_all(&folder).expect("cleanup");
+}
+
+/// The longest box there can be — every mark, a long trace of a crash, the window, and a
+/// remembered abnormal end with its own trace and marks — still fits into 4 KB with room.
+#[test]
+fn the_longest_black_box_fits() {
+    let _gate = session();
+    let folder = a_folder("box-longest");
+    std::fs::create_dir_all(&folder).expect("the folder");
+    let long_trace = format!(
+        "panic at {}:65535, thread {}",
+        "src\\x".repeat(40),
+        "t".repeat(60)
+    );
+    let mut old = String::from(
+        "running yes\r\nstarted 2026-12-04 11:00:00.000\r\nalive 2026-12-04 11:59:00.000\r\n",
+    );
+    old.push_str(&format!("crash 2026-12-04 11:59:00.000 {long_trace}\r\n"));
+    for mark in Mark::ALL
+        .iter()
+        .chain(Mark::ALL.iter())
+        .take(blackbox::MARKS)
+    {
+        old.push_str(&format!("mark 2026-12-04 11:30:00.000 {}\r\n", mark.name()));
+    }
+    std::fs::write(folder.join(blackbox::FILE_NAME), old).expect("the old box");
+
+    blackbox::open(&folder, 19045).expect("the black box");
+    for mark in Mark::ALL.iter().chain(Mark::ALL.iter()) {
+        blackbox::note(*mark);
+    }
+    blackbox::note_window_shown().expect("the window");
+    let text = blackbox::current_text();
+    blackbox::forget();
+
+    let with_crash = text.len() + "crash 2026-12-04 12:00:00.000 \r\n".len() + long_trace.len();
+    println!(
+        "E125 instrument: the longest black box — {with_crash} bytes of {}",
+        blackbox::MAX_BYTES
+    );
+    assert!(
+        with_crash < blackbox::MAX_BYTES,
+        "{with_crash} bytes:\n{text}"
+    );
+    assert!(text.contains("previous crash "), "{text}");
+    std::fs::remove_dir_all(&folder).expect("cleanup");
+}
+
+/// **T-125-3, «WM_ENDSESSION — штатный выход».** The end by the program's own road writes
+/// «running no», and the next start finds nothing abnormal. `app` calls [`blackbox::end`] for
+/// `WM_ENDSESSION` at the UI window (`end_the_journal_with_the_session`, the source test of
+/// `app`) and at the end of the UI thread.
+#[test]
+fn the_end_of_the_session_is_a_normal_end() {
+    let _gate = session();
+    let folder = a_folder("box-end");
+    blackbox::open(&folder, 19045).expect("the black box");
+    blackbox::end().expect("the end");
+    let text = std::fs::read_to_string(folder.join(blackbox::FILE_NAME)).expect("the box");
+    assert!(
+        text.contains("running no"),
+        "the end did not write running no:\n{text}"
+    );
+
+    let opened = blackbox::open(&folder, 19045).expect("the next start");
+    blackbox::forget();
+    assert!(
+        !opened.abnormal,
+        "a normal end was taken for an abnormal one"
+    );
+    assert!(!opened.show_window);
+    std::fs::remove_dir_all(&folder).expect("cleanup");
+}
+
+/// A run that never wrote «running no» — killed, out of memory, lost in a hibernation — is «ended
+/// abnormally» at the next start, with how long it ran; the box remembers it after that run ends
+/// normally, for seven days and not one more.
+#[test]
+fn a_run_that_did_not_end_is_remembered_for_a_week() {
+    let now = noon();
+    let old = "running yes\r\nversion 1.9.0\r\nwindows 19045\r\nstarted 2026-12-04 08:00:00.000\r\n\
+               alive 2026-12-04 10:00:00.000\r\nmark 2026-12-04 09:00:00.000 power suspend\r\n";
+
+    let (opened, previous, shown) = blackbox::read_previous(old, now);
+    assert!(opened.abnormal && opened.show_window && !opened.crashed);
+    assert_eq!(opened.ran_ms, 2 * 3_600_000);
+    assert_eq!(shown, None);
+    assert!(previous.starts_with("previous ended abnormally, noticed 2026-12-04 12:00:00.000"));
+    assert!(previous.contains("previous mark 2026-12-04 09:00:00.000 power suspend"));
+
+    // The next run ended normally: its box keeps the previous lines.
+    let clean = format!("running no\r\nstarted 2026-12-04 12:00:00.000\r\n{previous}");
+    let six_days = LocalMs(now.0 + 6 * DAY_MS);
+    let (opened, kept, _) = blackbox::read_previous(&clean, six_days);
+    assert!(!opened.abnormal && !opened.show_window);
+    assert_eq!(
+        kept, previous,
+        "the remembered end was lost within the week"
+    );
+
+    let eight_days = LocalMs(now.0 + 8 * DAY_MS);
+    let (_, kept, _) = blackbox::read_previous(&clean, eight_days);
+    assert!(
+        kept.is_empty(),
+        "the remembered end outlived the week: {kept}"
+    );
+}
+
+/// **208.266, «не чаще раза в сутки».** A second abnormal end within a day of the window does not
+/// show it again; a day later it does.
+#[test]
+fn the_window_shows_not_more_often_than_once_a_day() {
+    let now = noon();
+    let old = |shown: &str| {
+        format!(
+            "running yes\r\nstarted 2026-12-04 11:00:00.000\r\nalive 2026-12-04 11:30:00.000\r\nwindow {shown}\r\n"
+        )
+    };
+    let (soon, _, _) = blackbox::read_previous(&old("2026-12-04 08:00:00.000"), now);
+    assert!(soon.abnormal && !soon.show_window);
+    let (later, _, _) = blackbox::read_previous(&old("2026-12-03 11:59:59.999"), now);
+    assert!(later.abnormal && later.show_window);
+}
+
+// ---------------------------------------------------------------------------------------
+// A week — решение 208.264 (2), 208.265
+// ---------------------------------------------------------------------------------------
+
+/// **T-125-3, «старше 7 дней удалено».** The clock is put at noon of 2026-12-04: a line of eight
 /// days ago goes, a line of six days ago and a line of seven days ago to the millisecond stay, and
 /// so does today's. The text the cut keeps is the text it was given, line for line.
 #[test]
@@ -168,30 +377,34 @@ fn lines_older_than_a_week_leave_the_file() {
     let today = line_at(now, "today");
     let text = format!("{eight}{seven}{six}{today}");
 
-    let kept = trimmed(&text, now, 0).expect("the line of eight days ago must go");
+    let kept = trimmed(&text, now).expect("the line of eight days ago must go");
 
     assert_eq!(kept, format!("{seven}{six}{today}"));
     assert!(
-        trimmed(&kept, now, 0).is_none(),
+        trimmed(&kept, now).is_none(),
         "a second cut must find nothing to do"
     );
 }
 
-/// The same through the file: the cut at start-up (`trim_file`) rewrites the file without the old
-/// lines, and a file with nothing old is left untouched.
+/// The same through the files: the cut at start-up rewrites the current part without the old
+/// lines, removes a part before it that held nothing younger than a week, and leaves a fresh file
+/// alone.
 #[test]
-fn the_cut_rewrites_the_file_and_leaves_a_fresh_one_alone() {
+fn the_cut_rewrites_both_parts_and_leaves_a_fresh_one_alone() {
     let folder = a_folder("week-file");
     std::fs::create_dir_all(&folder).expect("the folder");
-    let path = folder.join("diag.log");
+    let path = folder.join(diag::LOG_FILE_NAME);
+    let before = folder.join(PREVIOUS_FILE_NAME);
     let now = noon();
     let old = line_at(LocalMs(now.0 - 10 * DAY_MS), "ten days ago");
     let fresh = line_at(LocalMs(now.0 - DAY_MS), "yesterday");
     std::fs::write(&path, format!("{old}{fresh}")).expect("the file");
+    std::fs::write(&before, old.repeat(3)).expect("the part before");
 
-    assert!(disk::trim_file(&path, now, 0).expect("the cut"));
+    disk::trim_folder(&folder, now).expect("the cut");
     assert_eq!(std::fs::read_to_string(&path).expect("the file"), fresh);
-    assert!(!disk::trim_file(&path, now, 0).expect("the second cut"));
+    assert!(!before.exists(), "a part with nothing of the week stayed");
+    assert!(!disk::trim_file(&path, now).expect("the second cut"));
 
     std::fs::remove_dir_all(&folder).expect("cleanup");
 }
@@ -217,105 +430,277 @@ fn a_stamp_reads_back_as_the_moment_it_was_written() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The ceiling — ТЗ Э125 п. 5
+// The limit — 2 × 256 KB
 // ---------------------------------------------------------------------------------------
 
-/// **T-125-3, the insurance ceiling.** A storm of today's lines over two megabytes: the cut keeps
-/// the newest, at most three quarters of the ceiling with the room for the append, and starts at
-/// the head of a whole line.
+/// **T-125-3, «предел 512 КБ».** Appends of today's lines far past the limit: the current part
+/// never passes [`PART_BYTES`], the part before takes its place when it is full, and the two never
+/// hold more than [`LIMIT_BYTES`]; the newest line is always at the end of the current part.
 #[test]
-fn a_storm_over_the_ceiling_loses_its_oldest_lines_first() {
+fn two_parts_never_hold_more_than_512_kb() {
+    let folder = a_folder("limit");
     let now = noon();
-    let mut text = String::new();
-    let mut n = 0u32;
-    while text.len() <= CEILING_BYTES + 100_000 {
-        text.push_str(&line_at(
-            LocalMs(now.0 - 3_600_000 + i64::from(n)),
-            &format!("storm line {n:07}"),
-        ));
-        n += 1;
+    let mut largest = 0;
+    for n in 0..300 {
+        let chunk: String = (0..40)
+            .map(|k| line_at(now, &format!("storm line {n:05}-{k:02}")))
+            .collect();
+        disk::append(&folder, &chunk, false).expect("the append");
+        largest = largest.max(disk::folder_bytes(&folder));
+        let current = std::fs::metadata(folder.join(diag::LOG_FILE_NAME))
+            .expect("the current part")
+            .len();
+        assert!(
+            current <= PART_BYTES as u64,
+            "the current part is {current}"
+        );
     }
-    let room = 10_000;
+    let current = std::fs::read_to_string(folder.join(diag::LOG_FILE_NAME)).expect("the part");
+    assert!(current.ends_with(&line_at(now, "storm line 00299-39")));
+    assert!(folder.join(PREVIOUS_FILE_NAME).is_file(), "no part before");
+    assert!(largest <= LIMIT_BYTES as u64, "{largest} bytes together");
 
-    let kept = trimmed(&text, now, room).expect("over the ceiling the cut must happen");
-
-    assert!(
-        kept.len() + room <= TRIM_TO_BYTES,
-        "kept {} with room {room}",
-        kept.len()
-    );
-    assert!(
-        parse_stamp(&kept).is_some(),
-        "the kept text must start at the head of a line"
-    );
-    assert!(kept.ends_with(&line_at(
-        LocalMs(now.0 - 3_600_000 + i64::from(n - 1)),
-        &format!("storm line {:07}", n - 1)
-    )));
-    assert!(
-        !kept.contains("storm line 0000000"),
-        "the oldest line of the storm is still there"
-    );
-}
-
-/// The same through `append`: a file at the ceiling gets the new lines and stays under it.
-#[test]
-fn an_append_over_the_ceiling_cuts_the_file_first() {
-    let folder = a_folder("ceiling-file");
-    std::fs::create_dir_all(&folder).expect("the folder");
-    let path = folder.join("diag.log");
-    let now = noon();
-    let line = line_at(now, "storm");
-    std::fs::write(&path, line.repeat(CEILING_BYTES / line.len())).expect("the file");
-
-    disk::append(&path, &line_at(now, "the newest"), now).expect("the append");
-
-    let after = std::fs::read_to_string(&path).expect("the file");
-    assert!(
-        after.len() <= TRIM_TO_BYTES,
-        "{} bytes after the append",
-        after.len()
-    );
-    assert!(after.ends_with(&line_at(now, "the newest")));
-
+    // A single text longer than a part keeps its tail, from the head of a line.
+    let huge: String = (0..10_000)
+        .map(|k| line_at(now, &format!("huge {k:05}")))
+        .collect();
+    disk::append(&folder, &huge, true).expect("the huge append");
+    let current = std::fs::read_to_string(folder.join(diag::LOG_FILE_NAME)).expect("the part");
+    assert!(current.len() <= PART_BYTES && parse_stamp(&current).is_some());
+    assert!(disk::folder_bytes(&folder) <= LIMIT_BYTES as u64);
     std::fs::remove_dir_all(&folder).expect("cleanup");
 }
 
 // ---------------------------------------------------------------------------------------
-// The instrument — lines and bytes a day (ТЗ Э125 п. 5)
+// The three layers against a loop — ТЗ Э125 п. 7
 // ---------------------------------------------------------------------------------------
 
-/// A line of the ring as the file gets it.
-fn a_line(name: &str, millis: bool) -> String {
-    let started = std::time::Instant::now();
-    let event = Event {
-        ordinal: 1,
-        at_ms: 1,
-        operation: Operation::from_name(name),
-        code: OsCode::NONE,
-        millis: if millis {
-            Millis::between(started, started + std::time::Duration::from_millis(37))
-        } else {
-            Millis::NONE
-        },
-    };
-    disk::event_line(noon(), &event)
+/// **The fold.** A thousand equal entries in a row are one line «×1000, first–last»; a different
+/// pair breaks the run.
+#[test]
+fn equal_entries_in_a_row_are_one_line() {
+    let mut limiter = Limiter::new();
+    let mut out = Vec::new();
+    for n in 0..1000u32 {
+        limiter.push(
+            an_event(u64::from(n), 5000 + n, "SetWindowsHookExW (watchdog)"),
+            &mut out,
+        );
+    }
+    limiter.push(an_event(1000, 7000, diag::POWER_SUSPEND), &mut out);
+    limiter.finish(&mut out);
+
+    assert_eq!(out.len(), 2, "{out:?}");
+    match out[0] {
+        Out::Line {
+            count,
+            last_at,
+            first,
+            ..
+        } => {
+            assert_eq!((count, first.at_ms, last_at), (1000, 5000, 5999));
+        }
+        other @ Out::Storm { .. } => panic!("{other:?}"),
+    }
+    let (text, _) = disk::render(
+        0,
+        noon(),
+        8000,
+        &[
+            an_event(0, 5000, "SetWindowsHookExW (watchdog)"),
+            an_event(1, 5999, "SetWindowsHookExW (watchdog)"),
+        ],
+        &mut Limiter::new(),
+        disk::Flush::Last,
+    );
+    assert!(
+        text.contains("×2, 2026-12-04 11:59:57.000–2026-12-04 11:59:57.999"),
+        "{text}"
+    );
 }
 
-/// **The instrument of T-125-3** (ТЗ Э125 п. 5): lines and bytes a day — an ordinary day (200
-/// conversions of which 50 through the selection, sleep and waking twice, a lock and an unlock
-/// twice, a start and an exit) and a storm (a failure recorded every 10 ms all day, held by the
-/// ceiling). Typed conversions write nothing: the path of the typing buffer records only failures.
-/// Run with `--nocapture` to read the numbers; the assertions are the bounds the ТЗ implies.
+/// **The rate.** Two operations taking turns — no fold — a hundred times a second for a minute:
+/// each writes twenty lines at once and then one a second, and the next line it writes says how
+/// many were held back.
 #[test]
-fn the_instrument_prints_lines_and_bytes_a_day() {
+fn an_operation_writes_twenty_at_once_and_then_one_a_second() {
+    let mut limiter = Limiter::new();
+    let mut out = Vec::new();
+    let names = [diag::POWER_SUSPEND, diag::POWER_RESUME_AUTOMATIC];
+    for n in 0..6000u32 {
+        limiter.push(
+            an_event(u64::from(n), n * 10, names[(n % 2) as usize]),
+            &mut out,
+        );
+    }
+    limiter.finish(&mut out);
+
+    let lines_of = |name: &str| {
+        out.iter()
+            .filter(|item| matches!(item, Out::Line { first, .. } if first.operation == Operation::from_name(name)))
+            .count()
+    };
+    // 20 at once, then one a second over the minute: about 20 + 59.
+    for name in names {
+        let lines = lines_of(name);
+        assert!((75..=82).contains(&lines), "{name}: {lines} lines");
+    }
+    let held: u32 = out
+        .iter()
+        .map(|item| match item {
+            Out::Line { held_back, .. } => *held_back,
+            Out::Storm { .. } => 0,
+        })
+        .sum();
+    assert!(held > 5000, "the rate held back {held}");
+}
+
+/// **The storm.** Three hundred operations, each a line a few times a minute — no fold, no rate —
+/// for ten minutes, then silence: not more than [`limit::STORM_LINES`] lines in any minute, then
+/// one line «storm, operation X, suppressed N» after [`limit::QUIET_MS`] of silence.
+#[test]
+fn a_storm_stops_the_disk_until_a_minute_of_silence() {
+    let names: Vec<&str> = lang_switcher::diag::operation_names().take(300).collect();
+    assert!(
+        names.len() >= 100,
+        "the vocabulary is too small for the test"
+    );
+    let mut limiter = Limiter::new();
+    let mut out = Vec::new();
+    let mut lines_at = Vec::new();
+    for (ordinal, ms) in (0..600_000u32).step_by(50).enumerate() {
+        let name = names[ordinal % names.len()];
+        limiter.push(an_event(ordinal as u64, ms, name), &mut out);
+        for item in out.drain(..) {
+            if let Out::Line { first, .. } = item {
+                lines_at.push(first.at_ms);
+            } else {
+                panic!("a storm line in the middle of the storm: {item:?}");
+            }
+        }
+    }
+    // Silence: the look of the timer a minute after the last entry ends the storm.
+    limiter.flush(600_000 + limit::QUIET_MS, &mut out);
+
+    let worst = lines_at
+        .iter()
+        .map(|&start| {
+            lines_at
+                .iter()
+                .filter(|&&at| at >= start && at < start + 60_000)
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(worst <= limit::STORM_LINES, "{worst} lines in a minute");
+    match out.as_slice() {
+        [Out::Storm { suppressed, .. }] => {
+            assert!(*suppressed > 10_000, "suppressed {suppressed}");
+        }
+        other => panic!("no storm line: {other:?}"),
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The instrument — the storm with the guard (208.265: «замер шквала повторить»)
+// ---------------------------------------------------------------------------------------
+
+/// **The instrument of T-125-3.** A failure loop through the whole pipeline — the ring's entries
+/// rendered by [`disk::render`] through one guard and appended to the two parts every 30 s — for
+/// two hours: forty operations in turn, a thousand entries a second, the ring's capacity per look.
+/// Prints the most lines in a minute on the disk, the storm lines, the size of the files and of the
+/// box. The assertions are the bounds of 208.265.
+#[test]
+fn the_instrument_of_a_storm_with_the_guard() {
+    let _gate = session();
+    let folder = a_folder("storm");
+    let names: Vec<&str> = lang_switcher::diag::operation_names().take(40).collect();
+    let now = noon();
+    let mut limiter = Limiter::new();
+    let mut written = 0u64;
+    let mut per_minute = std::collections::BTreeMap::<i64, usize>::new();
+
+    for look in 0..240u32 {
+        let end = (look + 1) * 30_000;
+        // What the ring holds at the look: its last CAPACITY entries of the interval.
+        let first_ms = end - diag::CAPACITY as u32;
+        let events: Vec<Event> = (first_ms..end)
+            .map(|ms| an_event(u64::from(ms), ms, names[ms as usize % names.len()]))
+            .collect();
+        let from = events[0].ordinal;
+        let (text, _) = disk::render(
+            from,
+            LocalMs(now.0 + i64::from(end)),
+            end,
+            &events,
+            &mut limiter,
+            disk::Flush::Look,
+        );
+        for line in text.lines() {
+            if let Some(at) = parse_stamp(line) {
+                *per_minute.entry(at.0.div_euclid(60_000)).or_default() += 1;
+            }
+        }
+        written += text.len() as u64;
+        disk::append(&folder, &text, false).expect("the append");
+    }
+    // The end of the session: what the guard still holds — the storm under way — is written.
+    let (last, _) = disk::render(
+        u64::from(240 * 30_000u32),
+        LocalMs(now.0 + 240 * 30_000),
+        240 * 30_000,
+        &[],
+        &mut limiter,
+        disk::Flush::Last,
+    );
+    disk::append(&folder, &last, true).expect("the last append");
+    let journal = std::fs::read_to_string(folder.join(diag::LOG_FILE_NAME)).unwrap_or_default();
+    let storms = journal.matches("storm, operation ").count();
+    let storm_line = journal
+        .lines()
+        .find(|line| line.contains("storm, operation "))
+        .unwrap_or("")
+        .to_owned();
+    println!("E125 instrument: the storm line — {storm_line}");
+    assert_eq!(storms, 1, "{journal}");
+    let worst = per_minute.values().copied().max().unwrap_or(0);
+    let bytes = disk::folder_bytes(&folder);
+
+    blackbox::open(&folder, 19045).expect("the box");
+    for mark in Mark::ALL {
+        blackbox::note(mark);
+    }
+    blackbox::alive().expect("the box");
+    let box_bytes = std::fs::metadata(folder.join(blackbox::FILE_NAME))
+        .expect("the box")
+        .len();
+    blackbox::forget();
+
+    println!(
+        "E125 instrument: storm of 2 h (1000 entries/s, 40 operations) — at most {worst} lines a minute on the disk, \
+         {storms} storm lines in the current part, {written} bytes rendered, files {bytes} bytes (limit {LIMIT_BYTES}); \
+         black box {box_bytes} bytes"
+    );
+    assert!(worst <= limit::STORM_LINES + 2, "{worst} lines in a minute");
+    assert!(bytes <= LIMIT_BYTES as u64);
+    assert!(box_bytes <= blackbox::MAX_BYTES as u64);
+    std::fs::remove_dir_all(&folder).expect("cleanup");
+}
+
+/// **The instrument of an ordinary day** (ТЗ Э125 п. 10, «строки в сутки»): 200 conversions of
+/// which 50 through the selection, sleep and waking twice, a lock and an unlock twice, a start and
+/// an exit. Typed conversions write nothing: the path of the typing buffer records only failures.
+#[test]
+fn the_instrument_of_an_ordinary_day() {
     let mut day = String::new();
     day.push_str(&own_line(noon(), "program started 2.0.0, Windows 19045"));
+    let span = Span::begin();
+    let press = Event {
+        millis: span.end(),
+        ..an_event(1, 1, lang_switcher::selection::PRESS_CONVERTED_RESTORED)
+    };
     for _ in 0..50 {
-        day.push_str(&a_line(
-            lang_switcher::selection::PRESS_CONVERTED_RESTORED,
-            true,
-        ));
+        day.push_str(&disk::event_line(noon(), &press));
     }
     for _ in 0..2 {
         for name in [
@@ -327,40 +712,21 @@ fn the_instrument_prints_lines_and_bytes_a_day() {
             diag::HOOK_REINSTALLED_SESSION_CHANGE,
             diag::HOOK_REINSTALLED_SESSION_CHANGE,
         ] {
-            day.push_str(&a_line(name, false));
+            day.push_str(&disk::event_line(noon(), &an_event(1, 1, name)));
         }
     }
     day.push_str(&own_line(noon(), "program exited normally"));
-    let day_lines = day.lines().count();
-
-    // A storm: a failure recorded every 10 ms. The ring holds 1024 entries, the file gets them once
-    // a minute, so at most 1024 lines and one «entries lost» line reach the disk a minute.
-    let storm_line = a_line("SetWindowsHookExW (watchdog)", false);
-    let storm_lines_a_minute = diag::CAPACITY + 1;
-    let storm_lines_a_day = storm_lines_a_minute * 1440;
-    let storm_bytes_a_day = storm_lines_a_day * storm_line.len();
-    let kept_lines = CEILING_BYTES / storm_line.len();
+    let lines = day.lines().count();
 
     println!(
-        "E125 instrument: ordinary day — {day_lines} lines, {} bytes; a week — {} bytes",
+        "E125 instrument: ordinary day — {lines} lines, {} bytes; a week — {} bytes of {LIMIT_BYTES}",
         day.len(),
         day.len() * 7
     );
-    println!(
-        "E125 instrument: storm (a failure every 10 ms; {storm_lines_a_minute} lines a minute reach the disk) — {storm_lines_a_day} lines, \
-         {storm_bytes_a_day} bytes a day without the ceiling; with it at most {CEILING_BYTES} bytes, {kept_lines} lines, the last {} minutes",
-        kept_lines / storm_lines_a_minute
-    );
-
+    assert!(lines < 100 && day.len() < 16 * 1024);
     assert!(
-        day_lines < 100 && day.len() < 16 * 1024,
-        "an ordinary day is {} lines, {} bytes",
-        day_lines,
-        day.len()
-    );
-    assert!(
-        day.len() * 7 < TRIM_TO_BYTES,
-        "an ordinary week must not reach the ceiling"
+        day.len() * 7 < PART_BYTES,
+        "an ordinary week must fit one part"
     );
 }
 
@@ -369,7 +735,8 @@ fn the_instrument_prints_lines_and_bytes_a_day() {
 // ---------------------------------------------------------------------------------------
 
 /// **T-125-4, the dictionary of SEC-07.** Every name stage E125 records through the ring is a
-/// constant, and every one of them is a row of the closed vocabulary — none answers «unlisted».
+/// constant, and every one of them is a row of the closed vocabulary — none answers «unlisted»;
+/// every mark of the black box is one of them.
 #[test]
 fn every_new_name_is_a_row_of_the_vocabulary() {
     use lang_switcher::selection as s;
@@ -391,6 +758,7 @@ fn every_new_name_is_a_row_of_the_vocabulary() {
         s::PRESS_REFUSED_NO_TEXT,
         s::PRESS_REFUSED_NO_DIRECTION,
         s::PRESS_REFUSED_NO_PLAN,
+        s::PRESS_SYMBOLS_NONE,
     ];
     for name in names {
         let operation = Operation::from_name(name);
@@ -401,47 +769,74 @@ fn every_new_name_is_a_row_of_the_vocabulary() {
         );
         assert_eq!(operation.name(), name);
     }
+    for mark in Mark::ALL {
+        assert!(names.contains(&mark.name()), "{mark:?}");
+    }
 }
 
-/// **T-125-4, NFR-03.** Recording an entry with its milliseconds allocates nothing — the promise
-/// the ring makes to the input thread holds for the new field too.
+/// **T-125-4, NFR-03.** Recording an entry with milliseconds `diag` measured, and taking a mark of
+/// the black box — what the input thread does when it puts the hook back — allocate nothing.
 #[test]
-fn recording_with_milliseconds_does_not_allocate() {
+fn recording_and_a_mark_of_the_box_do_not_allocate() {
+    let _gate = session();
+    let folder = a_folder("alloc");
+    blackbox::open(&folder, 19045).expect("the box");
     let operation = Operation::from_name(lang_switcher::selection::PRESS_NO_SELECTION);
-    let started = std::time::Instant::now();
-    let millis = Millis::since(started);
 
     let allocations = allocations_during(|| {
         for _ in 0..100 {
-            diag::record_ms(operation, OsCode::NONE, millis);
+            let span = Span::begin();
+            diag::record_ms(operation, OsCode::NONE, span.end());
+            blackbox::note(Mark::HookWasGone);
         }
     });
+    blackbox::forget();
 
     assert_eq!(
         allocations, 0,
-        "recording with milliseconds allocated {allocations} times"
+        "the write path allocated {allocations} times"
     );
+    std::fs::remove_dir_all(&folder).expect("cleanup");
 }
 
 // ---------------------------------------------------------------------------------------
-// The breakage experiment — a real panic and the next start (T-125-4)
+// The breakage experiments — a real panic, a real exception, and the next start (T-125-4)
 // ---------------------------------------------------------------------------------------
 
-/// The variable that makes [`a_crashing_run`] crash, and names the folder of its `%APPDATA%`.
+/// The variable that makes a child half run, and names the folder of its `%APPDATA%`.
 const CHILD: &str = "LS_E125_CRASHING_RUN";
 
-/// **The child half of the experiment** — run only by [`a_panic_leaves_its_trace_and_the_next_start_says_so`]
-/// in a process of its own (`%APPDATA%` moved under `%TEMP%`): the journal on, the session open,
-/// **the program's own panic hook** (`app::install_panic_hook`), and a panic whose message must not
-/// reach the file.
+/// The folder of the program inside the `%APPDATA%` a child was given.
+fn child_folder() -> Option<PathBuf> {
+    std::env::var(CHILD)
+        .ok()
+        .map(|app_data| PathBuf::from(app_data).join("Lang_Switcher"))
+}
+
+/// Runs the ignored test `name` of this image in a process of its own with `%APPDATA%` under
+/// `root`. Answers whether it succeeded.
+fn run_child(name: &str, root: &Path) -> bool {
+    std::process::Command::new(std::env::current_exe().expect("the test image"))
+        .args(["--exact", name, "--include-ignored", "--test-threads", "1"])
+        .env(CHILD, root)
+        .env("APPDATA", root)
+        .output()
+        .expect("the child run")
+        .status
+        .success()
+}
+
+/// **The child half of the panic experiment**: the box open, the full journal on, **the
+/// program's own panic hook** (`app::install_panic_hook`), and a panic whose message must not
+/// reach a file.
 #[test]
-#[ignore = "the child half of the breakage experiment; run by its parent"]
+#[ignore = "the child half of a breakage experiment; run by its parent"]
 fn a_crashing_run() {
-    let Ok(app_data) = std::env::var(CHILD) else {
+    let Some(folder) = child_folder() else {
         return;
     };
-    let folder = PathBuf::from(app_data).join("Lang_Switcher");
     diag::init();
+    blackbox::open(&folder, 19045).expect("the box");
     diag::set_log_enabled(true);
     disk::open_session(&folder, "9.9.9", "19045").expect("the session");
     lang_switcher::app::install_panic_hook();
@@ -450,10 +845,10 @@ fn a_crashing_run() {
 }
 
 /// **T-125-4, the breakage experiment of the ТЗ:** «паника в тестовой сборке оставляет след и
-/// отметку «не штатно» при следующем старте». The child process opens the journal, panics through
-/// the program's hook and dies; this process — the next start — opens the same folder and finds
-/// the trace (the place, the thread, **not the message**) and writes «previous run ended
-/// abnormally».
+/// отметку «не штатно» при следующем старте». The child process opens the box and the journal,
+/// panics through the program's hook and dies; this process — the next start — finds the trace
+/// (the place, the thread, **not the message**) in the box and in the journal, and the box says
+/// the previous run ended abnormally.
 #[test]
 fn a_panic_leaves_its_trace_and_the_next_start_says_so() {
     let _gate = session();
@@ -461,45 +856,104 @@ fn a_panic_leaves_its_trace_and_the_next_start_says_so() {
     std::fs::create_dir_all(&root).expect("the folder");
     let folder = root.join("Lang_Switcher");
 
-    let child = std::process::Command::new(std::env::current_exe().expect("the test image"))
-        .args(["--exact", "a_crashing_run", "--include-ignored"])
-        .env(CHILD, &root)
-        .env("APPDATA", &root)
-        .output()
-        .expect("the child run");
-    assert!(!child.status.success(), "the crashing run did not crash");
-
-    let after_crash =
-        std::fs::read_to_string(folder.join("diag.log")).expect("the journal of the crashed run");
     assert!(
-        after_crash.contains("program started 9.9.9, Windows 19045"),
-        "{after_crash}"
-    );
-    assert!(
-        after_crash.contains("panic at tests"),
-        "no trace of the panic:\n{after_crash}"
-    );
-    assert!(
-        after_crash.contains(", thread a_crashing_run"),
-        "the trace does not name the thread:\n{after_crash}"
-    );
-    assert!(
-        !after_crash.contains("SECRET-MESSAGE"),
-        "the message of the panic reached the file"
-    );
-    assert!(
-        folder.join(disk::STATE_FILE_NAME).is_file(),
-        "the crashed run left no state file"
+        !run_child("a_crashing_run", &root),
+        "the crashing run did not crash"
     );
 
-    disk::open_session(&folder, "9.9.9", "19045").expect("the next start");
-    let next = std::fs::read_to_string(folder.join("diag.log")).expect("the journal");
-    disk::stop_session(&folder);
+    let the_box = std::fs::read_to_string(folder.join(blackbox::FILE_NAME)).expect("the box");
+    let journal = std::fs::read_to_string(folder.join(diag::LOG_FILE_NAME)).expect("the journal");
+    for (name, text) in [("box", &the_box), ("journal", &journal)] {
+        assert!(
+            text.contains("panic at tests"),
+            "no trace in the {name}:\n{text}"
+        );
+        assert!(
+            text.contains(", thread a_crashing_run"),
+            "no thread in the {name}:\n{text}"
+        );
+        assert!(
+            !text.contains("SECRET-MESSAGE"),
+            "the message reached the {name}"
+        );
+    }
+    assert!(the_box.contains("running yes"), "{the_box}");
+    assert!(
+        journal.contains("program started 9.9.9, Windows 19045"),
+        "{journal}"
+    );
+
+    let opened = blackbox::open(&folder, 19045).expect("the next start");
+    diag::set_log_enabled(true);
+    disk::open_session(&folder, "9.9.9", "19045").expect("the next journal");
+    disk::stop_session();
+    let next = std::fs::read_to_string(folder.join(diag::LOG_FILE_NAME)).expect("the journal");
+    blackbox::forget();
 
     assert!(
-        next.contains("previous run ended abnormally, ran "),
+        opened.abnormal && opened.crashed && opened.show_window,
+        "{opened:?}"
+    );
+    let remembered = std::fs::read_to_string(folder.join(blackbox::FILE_NAME)).expect("the box");
+    assert!(
+        remembered.contains("previous ended abnormally") && remembered.contains("previous crash "),
+        "the box of the next run does not remember the crash:\n{remembered}"
+    );
+    assert!(
+        next.contains("previous run ended abnormally, ran ")
+            && next.contains("crash trace in the black box"),
         "the next start did not say it:\n{next}"
     );
+    std::fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn SetErrorMode(mode: u32) -> u32;
+}
+
+/// **The child half of the exception experiment**: the box open and the full journal **off**,
+/// the program's hooks — and an access violation nothing handles. The dialog of Windows Error
+/// Reporting is switched off for this process (`SEM_NOGPFAULTERRORBOX`), so the test does not
+/// wait for a person.
+#[test]
+#[ignore = "the child half of a breakage experiment; run by its parent"]
+fn an_access_violation_run() {
+    let Some(folder) = child_folder() else {
+        return;
+    };
+    diag::init();
+    blackbox::open(&folder, 19045).expect("the box");
+    lang_switcher::app::install_panic_hook();
+    // SAFETY: changes the error mode of this child process only.
+    unsafe { SetErrorMode(0x0002 | 0x0001) };
+
+    // SAFETY: none — the point of the experiment is the access violation.
+    unsafe { core::ptr::null_mut::<u32>().write_volatile(0x125) };
+}
+
+/// **T-125-4, the exception of Windows**: «необработанное исключение — код и смещение в модуле».
+/// The child dies of an access violation with the full journal off; its box holds the code
+/// `0xC0000005` and the offset in the image, written by the filter without allocation, and there
+/// is no other file.
+#[test]
+fn an_unhandled_exception_leaves_its_code_in_the_box() {
+    let _gate = session();
+    let root = a_folder("exception");
+    std::fs::create_dir_all(&root).expect("the folder");
+    let folder = root.join("Lang_Switcher");
+
+    assert!(
+        !run_child("an_access_violation_run", &root),
+        "the run did not die"
+    );
+
+    let the_box = std::fs::read_to_string(folder.join(blackbox::FILE_NAME)).expect("the box");
+    assert!(
+        the_box.contains("unhandled exception 0xC0000005 at LangSwitcher.exe+0x"),
+        "no trace of the exception:\n{the_box}"
+    );
+    assert_eq!(files_in(&folder), vec![blackbox::FILE_NAME.to_owned()]);
     std::fs::remove_dir_all(&root).expect("cleanup");
 }
 
@@ -508,22 +962,25 @@ fn a_panic_leaves_its_trace_and_the_next_start_says_so() {
 // ---------------------------------------------------------------------------------------
 
 /// **T-125-6.** The tail of the file for the letter starts at the head of a whole line and is no
-/// longer than asked; and its bound leaves the body inside the 256 KB the site accepts (решение
-/// 199.7) with the dump of the ring beside it (≈ 105 KB) and every line end doubled by JSON.
+/// longer than asked — also when the cut falls inside a character of two bytes; and its bound
+/// leaves the body inside the 256 KB the site accepts (решение 199.7) with the dump of the ring
+/// beside it (≈ 105 KB) and every line end doubled by JSON.
 #[test]
 fn the_tail_for_the_letter_is_whole_lines_and_fits_the_body() {
     let now = noon();
     let text: String = (0..3000)
-        .map(|n| line_at(now, &format!("line {n:05}")))
+        .map(|n| line_at(now, &format!("line {n:05} ×–")))
         .collect();
 
-    let tail = disk::tail_of(&text, 10_000);
-    assert!(tail.len() <= 10_000);
-    assert!(
-        parse_stamp(tail).is_some(),
-        "the tail must start at the head of a line"
-    );
-    assert!(tail.ends_with(&line_at(now, "line 02999")));
+    for max in [10_000, 10_001, 10_002, 10_003] {
+        let tail = disk::tail_of(&text, max);
+        assert!(tail.len() <= max);
+        assert!(
+            parse_stamp(tail).is_some(),
+            "the tail must start at the head of a line"
+        );
+        assert!(tail.ends_with(&line_at(now, "line 02999 ×–")));
+    }
     assert_eq!(disk::tail_of("short\r\n", 10_000), "short\r\n");
 
     let lines = disk::LETTER_TAIL_BYTES / 60;

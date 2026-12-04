@@ -1905,6 +1905,12 @@ fn thread_body(role: Role) -> WinResult<()> {
 
             crate::diag::dump_on_shutdown();
 
+            // Stage E125: the black box says this run ended by its own road («running no») —
+            // after the full journal's last line, and nothing after a crash (the crash said it).
+            if let Err(error) = crate::diag::blackbox::end() {
+                crate::diag::record_write_refused(&error);
+            }
+
             served
         }
         Role::Input => serve_window(role),
@@ -1915,6 +1921,12 @@ fn thread_body(role: Role) -> WinResult<()> {
 fn serve_window(role: Role) -> WinResult<()> {
     let instance = module_instance()?;
     let _window = Window::create(role, instance)?;
+
+    // Stage E125, task T-125-3: the black box of this run — always, before anything else of the
+    // UI thread can fail, so that a run that dies early still leaves «running yes» behind it.
+    if matches!(role, Role::Ui) {
+        open_black_box(_window.handle);
+    }
 
     // Task T-01-4. Section 6.1 puts the tray on the UI thread and nowhere else, and this is
     // the only place it is installed, so no other thread can reach it: `tray` keeps it in
@@ -3760,6 +3772,12 @@ unsafe extern "system" fn window_proc(
                 // it no more than it needs the hook, but the uninstaller of 155.25 and the update
                 // of Restart Manager post this very message to a session that goes on.
                 crate::sticky::give_back();
+                // Stage E125: the end of the session is the program's own road out — the full
+                // journal's last line and «running no» in the black box, before the system may
+                // end the process; after the hook and the shortcut, which matter more.
+                if is_ui_window(hwnd) {
+                    end_the_journal_with_the_session();
+                }
             }
 
             // FR-21, task T-03-2a. `layouts` names the two messages that oblige the owner of
@@ -4332,10 +4350,10 @@ unsafe extern "system" fn window_proc(
                 }
             }
 
-            // Stage E125, task T-125-3: the look of the journal on the disk, once a minute.
-            if message == WM_TIMER && wparam.0 == crate::diag::disk::TIMER_ID && is_ui_window(hwnd)
-            {
-                tick_disk_journal();
+            // Stage E125, task T-125-3: the timers of the full journal and of the black box, and
+            // the request of `WM_APP + 50`, at the UI window.
+            if handle_journal_message(hwnd, message, wparam) {
+                return LRESULT(0);
             }
 
             if message == WM_TIMER
@@ -5180,15 +5198,111 @@ pub fn install_panic_hook() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Stage E125 — the journal on the disk
+// Stage E125 — the black box and the full journal on the disk
 // ---------------------------------------------------------------------------------------
 
-/// The journal on the disk follows the published `[diagnostics] log_enabled` — **stage E125,
-/// task T-125-3**. Switched on: the file is opened for this session
+/// ⭐ **Stage E125, `WM_APP + 50`** (the range of the stage is `+ 50` … `+ 59`). Posted to the UI
+/// window by a thread that took a mark of the black box ([`crate::diag::blackbox::note`]) — the
+/// input thread that put the hook back: the UI thread writes the box, the only thread section 6.1
+/// lets touch a file. SEC-05: carries nothing; a forged one buys one rewrite of a 4 KB file of
+/// this program, as its own timer does every ten minutes.
+pub const WM_APP_BLACK_BOX: u32 = WM_APP + 50;
+
+/// Asks the UI thread to write the black box — any thread, non-blocking.
+pub fn ask_ui_to_write_black_box() {
+    let raw = WAKE_TARGETS[Role::Ui.index()].load(Ordering::Acquire);
+    if raw == NO_WINDOW {
+        return;
+    }
+    // SAFETY: a window handle of this process published by `Window::create`; a window already
+    // gone makes the post fail, which loses one rewrite and nothing else.
+    let _ = unsafe {
+        PostMessageW(
+            Some(HWND(raw as *mut core::ffi::c_void)),
+            WM_APP_BLACK_BOX,
+            WPARAM(0),
+            LPARAM(0),
+        )
+    };
+}
+
+/// The build number of Windows as a number, for the black box.
+fn windows_build() -> u32 {
+    crate::letters::report::windows_build_number()
+        .trim()
+        .parse()
+        .unwrap_or(0)
+}
+
+/// Opens the black box of this run — **stage E125, task T-125-3**, решение 208.265 (1): always,
+/// whatever «Вести журнал» says. UI thread, right after its window exists, in the first copy only
+/// (the second copy of FR-82 and the early exits of `run` never get here). Starts the timer of
+/// the sign of life; when the previous run ended abnormally the full journal says so too
+/// ([`crate::diag::blackbox::last_opened`]).
+fn open_black_box(ui: HWND) {
+    let Some(folder) = crate::diag::log_dir() else {
+        return;
+    };
+    if let Err(error) = crate::diag::blackbox::open(&folder, windows_build()) {
+        crate::diag::record_write_refused(&error);
+        return;
+    }
+    // SAFETY: the UI window of this process, on its own thread; `None` asks for `WM_TIMER`.
+    let set = unsafe {
+        SetTimer(
+            Some(ui),
+            crate::diag::blackbox::TIMER_ID,
+            crate::diag::blackbox::ALIVE_EVERY_MS,
+            None,
+        )
+    };
+    if set == 0 {
+        report_non_critical("SetTimer", &WinError::from_thread());
+    }
+}
+
+/// The messages of the black box and the full journal at the UI window — the timers of both, the
+/// request of [`WM_APP_BLACK_BOX`] and the end of the Windows session. `true` when the message was
+/// one of them.
+fn handle_journal_message(hwnd: HWND, message: u32, wparam: WPARAM) -> bool {
+    if !is_ui_window(hwnd) {
+        return false;
+    }
+    let result = match message {
+        WM_TIMER if wparam.0 == crate::diag::disk::TIMER_ID => match crate::diag::log_dir() {
+            Some(folder) => crate::diag::disk::tick(&folder),
+            None => Ok(()),
+        },
+        WM_TIMER if wparam.0 == crate::diag::blackbox::TIMER_ID => crate::diag::blackbox::alive(),
+        WM_APP_BLACK_BOX => crate::diag::blackbox::write_now(),
+        _ => return false,
+    };
+    if let Err(error) = result {
+        crate::diag::record_write_refused(&error);
+    }
+    true
+}
+
+/// The Windows session ends (`WM_ENDSESSION` with `TRUE` at the UI window): the program leaves by
+/// its own road — the full journal says so and is synced, and the black box writes «running no»
+/// (решение 208.265: «WM_ENDSESSION — штатный выход»). Done here and not at the end of the UI
+/// thread, because the system may end the process before the thread unwinds; the later visit
+/// finds both closed and does nothing.
+fn end_the_journal_with_the_session() {
+    if let Some(folder) = crate::diag::log_dir()
+        && let Err(error) = crate::diag::disk::close_session(&folder)
+    {
+        crate::diag::record_write_refused(&error);
+    }
+    let _ = crate::diag::blackbox::end();
+}
+
+/// The full journal follows the published `[diagnostics] log_enabled` — **stage E125, task
+/// T-125-3**. Switched on: the journal is opened for this session
 /// ([`crate::diag::disk::open_session`]) and the timer of [`crate::diag::disk::FLUSH_INTERVAL_MS`]
-/// starts on the UI window. Switched off: the timer stops, the state file goes and nothing more is
-/// written; a journal that was never on creates nothing at all — section 7, and the guard test of
-/// the stage (`tests\diag.rs`).
+/// starts on the UI window. Switched off: the timer stops and nothing more is written; a journal
+/// that was never on creates nothing at all — section 7, and the guard test of the stage. The
+/// black box does not follow it: it is kept always.
 ///
 /// Only once the UI window exists: the timer lives on it, and a test that publishes a
 /// configuration without the program around it has no session to keep.
@@ -5227,41 +5341,31 @@ fn sync_disk_journal() {
             report_non_critical("SetTimer", &WinError::from_thread());
         }
     } else if !on && open {
-        crate::diag::disk::stop_session(&folder);
+        crate::diag::disk::stop_session();
         // SAFETY: the timer of this window set above; a timer already gone makes the call fail,
         // which changes nothing.
         let _ = unsafe { KillTimer(Some(ui), crate::diag::disk::TIMER_ID) };
     }
 }
 
-/// One look of the journal on the disk — `WM_TIMER` of [`crate::diag::disk::TIMER_ID`] at the UI
-/// window, once a minute while the journal is on.
-fn tick_disk_journal() {
-    if let Some(folder) = crate::diag::log_dir()
-        && let Err(error) = crate::diag::disk::tick(&folder)
-    {
-        crate::diag::record_write_refused(&error);
-    }
-}
-
-/// The trace of a panic in the journal on the disk — **stage E125, task T-125-4**: «паника —
-/// место (файл:строка, имя потока), без текста сообщения (текст может нести данные)». Nothing
-/// when the journal is off.
+/// The trace of a panic — **stage E125, task T-125-4**: «паника — место (файл:строка, имя
+/// потока), без текста сообщения (текст может нести данные)». Into the black box always, and into
+/// the full journal when it is on. The one write that is not on the UI thread: the process is
+/// ending, and the note to section 6.1 names this exception.
 fn note_panic_on_the_disk(info: &std::panic::PanicHookInfo<'_>) {
-    if !crate::diag::disk::is_open() {
-        return;
-    }
-    let Some(folder) = crate::diag::log_dir() else {
-        return;
-    };
-    let place = info.location().map_or_else(
-        || "(unknown place)".to_owned(),
-        |location| format!("{}:{}", location.file(), location.line()),
-    );
+    let (file, line) = info.location().map_or(("(unknown place)", 0), |location| {
+        (location.file(), location.line())
+    });
     let thread = std::thread::current();
     let name = thread.name().unwrap_or("(unnamed)");
 
-    crate::diag::disk::crash_line(&folder, &format!("panic at {place}, thread {name}"));
+    crate::diag::blackbox::crash(format_args!("panic at {file}:{line}, thread {name}"));
+
+    if crate::diag::disk::is_open()
+        && let Some(folder) = crate::diag::log_dir()
+    {
+        crate::diag::disk::crash_line(&folder, &format!("panic at {file}:{line}, thread {name}"));
+    }
 }
 
 /// The two fields of `EXCEPTION_RECORD` (`winnt.h`) the trace reads, in their places. Declared by
@@ -5304,20 +5408,18 @@ fn install_exception_trace() {
     let _previous = unsafe { SetUnhandledExceptionFilter(Some(exception_trace)) };
 }
 
-/// The filter of an exception nothing handled: one line — the code and the offset in the module
-/// it happened in — into the journal on the disk, then the search goes on. **Nothing at all when
-/// the journal is off** (the first line; no allocation, no file).
+/// The filter of an exception nothing handled: the code and the offset in the module it happened
+/// in, into the black box — **first, and without allocation**: after an exception the heap may be
+/// what failed ([`crate::diag::blackbox::crash`]). Then, only with the full journal on, the same
+/// line into the journal, which allocates: a process that hangs there instead of ending is the
+/// risk the note to section 6.1 accepts for the person who asked for the journal, and the box is
+/// on the disk before it is taken. Then the search goes on.
 ///
-/// The module is named only when it is this program or a module of Windows
-/// (`\Windows\System32\`, `\Windows\SysWOW64\`); any other is «another module» — the name of a
-/// module somebody else put into the process would be the name of a program (SEC-07, ТЗ Э125
-/// п. 6).
-///
-/// ⚠ After an exception the heap may be what failed, and this writes through it; the price is
-/// paid only with the journal on, and a process that hangs here instead of ending is the risk the
-/// note to section 6.1 accepts in exchange for the trace.
+/// The module is named only when it is this program or a module of Windows; any other is
+/// «another module» — the name of a module somebody else put into the process would be the name
+/// of a program (SEC-07, ТЗ Э125 п. 9).
 unsafe extern "system" fn exception_trace(pointers: *const ExceptionPointers) -> i32 {
-    if !crate::diag::disk::is_open() || pointers.is_null() {
+    if pointers.is_null() {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     // SAFETY: Windows hands the filter valid pointers for the length of the call; both are
@@ -5329,8 +5431,14 @@ unsafe extern "system" fn exception_trace(pointers: *const ExceptionPointers) ->
     // SAFETY: as above.
     let (code, address) = unsafe { ((*record).code, (*record).address) };
 
-    let (module, offset) = module_of(address);
-    if let Some(folder) = crate::diag::log_dir() {
+    let (module, offset) = crate::diag::blackbox::module_of(address as usize);
+    crate::diag::blackbox::crash(format_args!(
+        "unhandled exception 0x{code:08X} at {module}+0x{offset:X}"
+    ));
+
+    if crate::diag::disk::is_open()
+        && let Some(folder) = crate::diag::log_dir()
+    {
         crate::diag::disk::crash_line(
             &folder,
             &format!("unhandled exception 0x{code:08X} at {module}+0x{offset:X}"),
@@ -5338,50 +5446,6 @@ unsafe extern "system" fn exception_trace(pointers: *const ExceptionPointers) ->
     }
 
     EXCEPTION_CONTINUE_SEARCH
-}
-
-/// The module an address lies in, as the trace may name it, and the offset into it.
-fn module_of(address: *mut core::ffi::c_void) -> (String, usize) {
-    use windows::Win32::System::LibraryLoader::{
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        GetModuleFileNameW, GetModuleHandleExW,
-    };
-
-    let mut module = windows::Win32::Foundation::HMODULE::default();
-    // SAFETY: with FROM_ADDRESS the second argument is an address, not a name; UNCHANGED_REFCOUNT
-    // takes no reference that would have to be released.
-    let found = unsafe {
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            PCWSTR(address as *const u16),
-            &mut module,
-        )
-    };
-    if found.is_err() || module.is_invalid() {
-        return ("(no module)".to_owned(), address as usize);
-    }
-    let offset = (address as usize).wrapping_sub(module.0 as usize);
-
-    // SAFETY: `None` is this process's own image.
-    let own = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(PCWSTR::null()) };
-    if own.is_ok_and(|own| own == module) {
-        return ("LangSwitcher.exe".to_owned(), offset);
-    }
-
-    let mut buffer = [0u16; 512];
-    // SAFETY: a live module of this process and a buffer of this frame of the stated length.
-    let length = unsafe { GetModuleFileNameW(Some(module), &mut buffer) } as usize;
-    let path = String::from_utf16_lossy(&buffer[..length.min(buffer.len())]);
-    let lower = path.to_lowercase();
-    let windows_module =
-        lower.contains("\\windows\\system32\\") || lower.contains("\\windows\\syswow64\\");
-    let name = if windows_module {
-        path.rsplit('\\').next().unwrap_or("(module)").to_owned()
-    } else {
-        "another module".to_owned()
-    };
-
-    (name, offset)
 }
 
 // ---------------------------------------------------------------------------------------

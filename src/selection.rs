@@ -1787,14 +1787,25 @@ pub const PRESS_REFUSED_NO_TEXT: &str = "press: refused, copy holds no text";
 pub const PRESS_REFUSED_NO_DIRECTION: &str = "press: refused, no direction";
 /// See [`PRESS_CONVERTED_RESTORED`].
 pub const PRESS_REFUSED_NO_PLAN: &str = "press: refused, no plan";
+/// A press of the third key (FR-105, stage E124) that replaced nothing — no selection, no rule in it, or
+/// the clipboard refused. A press that replaced the signs went the road of a conversion — copy, paste,
+/// restore — and takes the names of [`PRESS_CONVERTED_RESTORED`] and its two neighbours.
+pub const PRESS_SYMBOLS_NONE: &str = "press: symbols, nothing replaced";
 
 /// The name of the line of one press: the outcome of [`run`] and what step 8 did with the
 /// snapshot, read off the two restore counters before and after the press.
 pub const fn press_name(outcome: Outcome, skips_moved: bool, failures_moved: bool) -> &'static str {
     match outcome {
-        Outcome::Converted { .. } if failures_moved => PRESS_CONVERTED_RESTORE_FAILED,
-        Outcome::Converted { .. } if skips_moved => PRESS_CONVERTED_RESTORE_SKIPPED,
-        Outcome::Converted { .. } => PRESS_CONVERTED_RESTORED,
+        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } if failures_moved => {
+            PRESS_CONVERTED_RESTORE_FAILED
+        }
+        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } if skips_moved => {
+            PRESS_CONVERTED_RESTORE_SKIPPED
+        }
+        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } => {
+            PRESS_CONVERTED_RESTORED
+        }
+        Outcome::SymbolsDone { replaced: false } => PRESS_SYMBOLS_NONE,
         Outcome::NoSelection => PRESS_NO_SELECTION,
         Outcome::Refused(Refusal::Clipboard) => PRESS_REFUSED_CLIPBOARD,
         Outcome::Refused(Refusal::NoText) => PRESS_REFUSED_NO_TEXT,
@@ -1803,27 +1814,21 @@ pub const fn press_name(outcome: Outcome, skips_moved: bool, failures_moved: boo
     }
 }
 
-/// One line of the journal per press — stage E125. `copy_wait` is when step 3 began and ended
-/// waiting for the answer to `Ctrl+C` (the change, or the timeout); the line carries the
-/// milliseconds between and nothing of the selection — not its length, not a character (SEC-07).
-/// UI thread, after the press and its step 8. The two moments are read off the clock by step 3
-/// itself ([Machine]), so the number is a duration and cannot be anything else.
-fn note_press(
-    outcome: Outcome,
-    restores_before: (u32, u32),
-    copy_wait: Option<(std::time::Instant, std::time::Instant)>,
-) {
+/// One line of the journal per press — stage E125. `copy_wait` is how long step 3 waited for the
+/// answer to `Ctrl+C` (the change, or the timeout), timed by `diag` itself ([`crate::diag::Span`],
+/// ТЗ Э125 п. 9); the line carries that and nothing of the selection — not its length, not a
+/// character (SEC-07). UI thread, after the press and its step 8 — **the full journal only**: the
+/// ring takes the line, and only the full journal carries the ring to the disk (решение 208.265).
+fn note_press(outcome: Outcome, restores_before: (u32, u32), copy_wait: crate::diag::Millis) {
     let skips_moved = RESTORE_SKIPS.load(Ordering::Relaxed) != restores_before.0;
     let failures_moved = RESTORE_FAILURES.load(Ordering::Relaxed) != restores_before.1;
-    let millis = copy_wait.map_or(crate::diag::Millis::NONE, |(began, ended)| {
-        crate::diag::Millis::between(began, ended)
-    });
     crate::diag::record_ms(
         crate::diag::Operation::from_name(press_name(outcome, skips_moved, failures_moved)),
         crate::diag::OsCode::NONE,
-        millis,
+        copy_wait,
     );
 }
+
 /// ⭐ **Task Т-22-6.** Whether a restore emptied the clipboard and put nothing back.
 ///
 /// `placed` is [`Restored::placed`], `captured` is how many entries the snapshot held. A pure
@@ -4280,9 +4285,9 @@ struct Machine {
     restore_delay: Duration,
     /// Step 3 of FR-61, out of section 7.
     timeout: Duration,
-    /// When step 3 began and ended waiting for the answer to `Ctrl+C` — stage E125, the line of
-    /// the press.
-    copy_wait: Option<(std::time::Instant, std::time::Instant)>,
+    /// How long step 3 waited for the answer to `Ctrl+C`, timed by `diag` — stage E125, the line
+    /// of the press.
+    copy_wait: crate::diag::Millis,
 }
 
 impl Path for Machine {
@@ -4306,10 +4311,10 @@ impl Path for Machine {
     }
 
     fn wait(&mut self, baseline: u32) -> Wait {
-        let began = std::time::Instant::now();
+        let span = crate::diag::Span::begin();
         let wait = wait_for_change(baseline, self.timeout);
         if !matches!(wait, Wait::WrongThread) {
-            self.copy_wait = Some((began, std::time::Instant::now()));
+            self.copy_wait = span.end();
         }
         wait
     }
@@ -4853,7 +4858,7 @@ pub fn handle_selection_message(hwnd: HWND, message: u32) -> Option<Outcome> {
         delay_ms: plan.delay_ms,
         restore_delay: plan.restore_delay,
         timeout: plan.timeout,
-        copy_wait: None,
+        copy_wait: crate::diag::Millis::NONE,
     };
 
     let restores_before = (

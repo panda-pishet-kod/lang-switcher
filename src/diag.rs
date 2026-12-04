@@ -121,8 +121,12 @@ use windows::core::{Error as WinError, HRESULT, w};
 
 use crate::CONFIG_DIR_NAME;
 
-/// The journal on the disk — stage E125 (`src\diag\disk.rs`).
+/// The black box — stage E125, kept always (`src\diag\blackbox.rs`, решение 208.265 (1)).
+pub mod blackbox;
+/// The full journal on the disk — stage E125, on request (`src\diag\disk.rs`).
 pub mod disk;
+/// The guard of the full journal against a loop — stage E125 (`src\diag\limit.rs`).
+pub mod limit;
 
 // ---------------------------------------------------------------------------------------
 // Size of the journal
@@ -956,6 +960,7 @@ static OPERATIONS: &[(&str, Kind)] = &[
         Kind::Selection,
     ),
     (crate::selection::PRESS_REFUSED_NO_PLAN, Kind::Selection),
+    (crate::selection::PRESS_SYMBOLS_NONE, Kind::Selection),
 ];
 
 /// The vocabulary of the debug channel — **finding Н43, task T-41-11**.
@@ -1031,6 +1036,12 @@ fn row_count() -> usize {
 /// Every row of the vocabulary, in the order the indices run.
 fn rows() -> impl Iterator<Item = &'static (&'static str, Kind)> {
     OPERATIONS.iter().chain(CHANNEL_OPERATIONS)
+}
+
+/// The names of the vocabulary, «unlisted» left out — stage E125: the tests of the guard against
+/// a loop need many different operations. Names only, as [`Operation::name`] gives them.
+pub fn operation_names() -> impl Iterator<Item = &'static str> {
+    rows().skip(1).map(|(name, _)| *name)
 }
 
 /// What happened, as an index into the vocabulary.
@@ -1124,10 +1135,11 @@ pub struct Event {
 ///
 /// The fifth field of an entry, and the one number in it that is neither produced by [`record`]
 /// nor an error the system handed over. SEC-07 is kept the way [`OsCode`] keeps it: the field is
-/// private and **no constructor takes an integer**. The only ways to obtain one are
-/// [`Millis::since`] and [`Millis::between`], which take [`Instant`]s, and an `Instant` cannot be
-/// built out of a key code, a scan code or a length — only read off the clock. So the value can
-/// say how long a copy took and nothing else.
+/// private and **no constructor takes an integer — nor an `Instant`**. The one way to obtain a
+/// value is [`Span::end`], and both ends of a [`Span`] are read off the clock **inside this
+/// module** (ТЗ Э125 п. 9, решение 208.265: «миллисекунды меряет сам `diag` — не вызывающий»).
+/// An `Instant` handed in from outside would not do: `start + Duration::from_millis(code)` is an
+/// `Instant` too, and the field would carry whatever integer the caller chose.
 ///
 /// It costs the ring nothing: a [`Slot`] was twenty bytes of fields padded to twenty-four for the
 /// alignment of its `u64`, and the four bytes of this field were the padding.
@@ -1138,19 +1150,28 @@ impl Millis {
     /// No duration was measured.
     pub const NONE: Self = Self(0);
 
-    /// The time from `start` to now, saturating at forty-nine days.
-    pub fn since(start: Instant) -> Self {
-        Self(u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX))
-    }
-
-    /// The time from `start` to `end`; zero when `end` is not after `start`.
-    pub fn between(start: Instant, end: Instant) -> Self {
-        Self(u32::try_from(end.saturating_duration_since(start).as_millis()).unwrap_or(u32::MAX))
-    }
-
     /// The number of milliseconds.
     pub const fn raw(self) -> u32 {
         self.0
+    }
+}
+
+/// An operation being timed — **stage E125** (ТЗ Э125 п. 9). [`Span::begin`] reads the clock when
+/// the operation starts and [`Span::end`] when it is over; the caller holds the span in between
+/// and can neither build one nor move its start. Reading the clock allocates nothing and takes no
+/// lock, so a span may be held on any thread.
+#[derive(Clone, Copy, Debug)]
+pub struct Span(Instant);
+
+impl Span {
+    /// The operation starts now.
+    pub fn begin() -> Self {
+        Self(Instant::now())
+    }
+
+    /// The operation is over: its duration, saturating at forty-nine days.
+    pub fn end(self) -> Millis {
+        Millis(u32::try_from(self.0.elapsed().as_millis()).unwrap_or(u32::MAX))
     }
 }
 
