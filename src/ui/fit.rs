@@ -318,8 +318,8 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "ml",
         K {
-            narrow: 0.843,
-            ordinary: 0.843,
+            narrow: 0.84,
+            ordinary: 0.84,
             large: 0.96,
         },
     ),
