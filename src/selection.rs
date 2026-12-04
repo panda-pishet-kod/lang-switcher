@@ -4139,11 +4139,7 @@ pub fn run<P: Path>(path: &mut P, plan: &Plan) -> Outcome {
     }
 
     // ---- step 5 — the script, and the recoding ------------------------------------------
-    let Some(source) = detect_source(&text, &plan.maps, plan.foreground) else {
-        return Outcome::Refused(Refusal::NoDirection);
-    };
-
-    let Some(recoded) = recode_with(&text, source, plan) else {
+    let Some(recoded) = recode_selection(&text, plan) else {
         return Outcome::Refused(Refusal::NoDirection);
     };
 
@@ -4188,6 +4184,18 @@ pub fn run<P: Path>(path: &mut P, plan: &Plan) -> Outcome {
 /// is the layout **step 7** switches the foreground window to, which is what the user goes on
 /// typing in. Both were true before; what changed is that the words in between now each answer
 /// for themselves. See [`recode_words`].
+/// **Step 5 of FR-61 whole** — the script of the text ([`detect_source`]) and the recoding of its
+/// words ([`recode_with`]); `None` is [`Refusal::NoDirection`].
+///
+/// ⭐ Stage E126: one body for the two roads that convert a selected text — the eight steps of
+/// [`run`] and the selection in a text field of this program, which is read and written by the
+/// field itself and never by the clipboard (`own_field`, решение 208.262 (3)).
+pub fn recode_selection(text: &str, plan: &Plan) -> Option<Recoded> {
+    let source = detect_source(text, &plan.maps, plan.foreground)?;
+
+    recode_with(text, source, plan)
+}
+
 fn recode_with(text: &str, index: usize, plan: &Plan) -> Option<Recoded> {
     let source = plan.maps.get(index)?;
 

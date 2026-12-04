@@ -1392,6 +1392,17 @@ pub fn run_pending_probe() -> bool {
         // `request_probe_on_desktop_return` (task T-37-6, decision 126г). Counted apart from
         // `STALE_VERDICTS`: see `MISMATCHED_VERDICTS`.
         MISMATCHED_VERDICTS.fetch_add(1, Ordering::Relaxed);
+
+        // ⭐ **Stage E126, T-126-1 — and the window that moved it is one of this program's.** Its
+        // coming forward raised nothing (`WINEVENT_SKIPOWNPROCESS`), so nobody would ask again and
+        // the state would stand at `Pending` — buffering off — for as long as it is in front: the
+        // word typed in «Написать автору…» was not recorded, and the press could not convert it
+        // (Win11, the wizard opened from the menu of the icon while the probe of the taskbar ran).
+        // Its verdict needs no levels to wait for ([`own_window_verdict`]), so it is published in
+        // the generation of this probe — the generation no focus event of ours has moved.
+        if let Some(verdict) = foreground_window().and_then(own_window_verdict) {
+            publish(verdict, generation);
+        }
         return true;
     }
 
@@ -1567,6 +1578,13 @@ fn determine() -> Probe {
         return verdict;
     }
 
+    // ---- ⭐ Stage E126: a window of this program ------------------------------------------
+    //
+    // See [`own_window_verdict`]: answered here, levels 2 and 3 are not asked of ourselves.
+    if let Some(verdict) = own_window_verdict(window) {
+        return verdict;
+    }
+
     // ---- Level 2: a classic `Edit`, asked for its mask character ----------------------
     //
     // A mask character of zero, and a call that did not answer at all, both fall through to
@@ -1628,6 +1646,63 @@ fn verdict_by_process(window: HWND, process: Option<&str>) -> Option<Probe> {
     }
 
     None
+}
+
+/// ⭐ **The verdict of a window of this program** — stage E126 (T-126-1, ТЗ Э126 п. 7: «своих полей
+/// паролей нет»). `None` for a window of another process.
+///
+/// FR-84 and level 1 by the name of the process ([`verdict_by_process`] — the same lines every window
+/// goes through), and otherwise [`Field::Ordinary`]: the text fields of this program are its own
+/// `Edit`s and none of them is a password field, so levels 2 and 3 have nothing to tell — and level 3
+/// would be UI Automation asked by this process about its own window, whose thread answers it.
+///
+/// Why it is needed at all: the windows of this program raise no focus event this process hears
+/// (`WINEVENT_SKIPOWNPROCESS`), so the verdict a window of ours stands under is whatever the last
+/// probe published — and when the window came forward while that probe ran, the probe was refused
+/// (finding С5) and nothing published anything: `Pending`, buffering off, in the window the person
+/// types in. [`run_pending_probe`] answers that case through this function, and so does a probe
+/// asked for when a window of ours is activated ([`request_probe_for_own_window`]).
+fn own_window_verdict(window: HWND) -> Option<Probe> {
+    let mut pid = 0_u32;
+    // SAFETY: a handle by value and a live local for the process id; a window gone answers zero.
+    let thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    // SAFETY: takes no arguments and touches no memory.
+    if !is_own_window(thread, pid, unsafe { GetCurrentProcessId() }) {
+        return None;
+    }
+    let process = process_name_of(window);
+    Some(
+        verdict_by_process(window, process.as_deref()).unwrap_or(Probe {
+            field: Field::Ordinary,
+            excluded: false,
+        }),
+    )
+}
+
+/// ⭐ **The rule of [`own_window_verdict`]** — stage E126, the guard of the stage (word of the
+/// controller, 2026-12-04: «вердикт без UIA — только для окон своего процесса, чужие окна — ровно как
+/// df30cf3»): a window of thread `thread` and process `pid` is one of this program's only when both
+/// were read (zero is a window gone) and `pid` is `own`, this process. Every other window goes the
+/// levels of FR-72 as before.
+pub const fn is_own_window(thread: u32, pid: u32, own: u32) -> bool {
+    thread != 0 && pid != 0 && pid == own
+}
+
+/// Whether `window` is answered by [`own_window_verdict`] — without levels 2 and 3. Public for
+/// `tests\guard.rs`, which holds a window of the test's own process against one of another.
+pub fn answers_own_window(window: HWND) -> bool {
+    own_window_verdict(window).is_some()
+}
+
+/// ⭐ **A window of this program was activated** — stage E126: a probe without a focus change, so the
+/// window in front gets its own verdict ([`own_window_verdict`]) and not the one of the window the
+/// person came from — a password field of another program left the buffer off in «Написать
+/// автору…». Called by the shell (`ui::host`) on `WM_ACTIVATE`; the protocol is [`request_probe`]'s,
+/// as for [`request_startup_probe`]: no generation is opened and nothing is flushed — the windows of
+/// this program are not a change of FR-10 (`WINEVENT_SKIPOWNPROCESS`). In a process with no watcher
+/// window — a test — the post is refused and nothing happens.
+pub fn request_probe_for_own_window() -> bool {
+    request_probe()
 }
 
 /// **The top-level classes of the desktop of explorer** — `Progman`, and `WorkerW`, which stands in

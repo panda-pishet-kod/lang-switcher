@@ -15,6 +15,14 @@ page. Dates are the days the releases were published (UTC).
   alone without a sound; a classic console and the windows of AnyDesk and RustDesk cannot take the symbols — the
   press knocks and changes nothing; Windows Terminal takes them. All 30 symbols — on the page «Which symbols are
   replaced» of the author's site, linked under the group. No new network request.
+- In the program's own text fields — «Write to the author» and «Manually» of the exclusions — the hotkey fixes the
+  word typed and the selected text right in the field, without the clipboard: a second press gives the word back, and
+  the layout switches as anywhere else. Before, the selected text there was never converted, and the word typed only
+  sometimes: often the hotkey just switched the layout.
+- «Write to the author»: Esc on the second step and on goes back a step, like «Back», instead of closing the window;
+  what was typed stays while the window is open — the text of the appeal you edited too, unless you changed the
+  answers it was made of. Tab goes through the fields of the step, then «Back», «Next» («Send»), and «Cancel» last;
+  the buttons stay where they were.
 
 ## 1.9.0 — 2026-11-27
 
