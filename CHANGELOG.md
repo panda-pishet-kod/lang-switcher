@@ -23,10 +23,15 @@ page. Dates are the days the releases were published (UTC).
   what was typed stays while the window is open — the text of the appeal you edited too, unless you changed the
   answers it was made of. Tab goes through the fields of the step, then «Back», «Next» («Send»), and «Cancel» last;
   the buttons stay where they were.
-- «Keep a journal» now keeps it on disk (off by default): program events only —
-  start and exit, an abnormal end of the previous run, the place of a crash, sleep and wake, the keyboard hook put
-  back, one line per conversion of a selection with milliseconds; a week is kept, at most 2 MB. A letter to the author
-  attaches the tail of the file.
+- Crash details, always: a small file (at most 4 KB) remembers when the program started, its last sign of life,
+  sleep and wake-up, the hook put back and, after a crash, where it happened — never a key. If the previous run ended
+  unexpectedly, a window in the corner says so and offers «Write to the author…» with the crash details attached; a
+  restart or shutdown of Windows is not a failure.
+- «Keep a journal» (off by default) now keeps the full journal on disk: program events only — start and exit, the
+  place of a crash, sleep and wake, locking the session, the hook put back, one line per conversion of a selection
+  with milliseconds. A loop cannot flood it (repeats fold, at most one line a second per operation after the first
+  twenty, a storm stops writing until a minute of quiet); two files of 256 KB, at most 512 KB, 7 days. A letter to
+  the author attaches its tail.
 
 ## 1.9.0 — 2026-11-27
 
