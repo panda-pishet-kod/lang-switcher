@@ -15,6 +15,15 @@ page. Dates are the days the releases were published (UTC).
   alone without a sound; a classic console and the windows of AnyDesk and RustDesk cannot take the symbols — the
   press knocks and changes nothing; Windows Terminal takes them. All 30 symbols — on the page «Which symbols are
   replaced» of the author's site, linked under the group. No new network request.
+- Change case: a fourth hotkey, «Change case», off by default, under «Replace symbols» in «Extra keys» and
+  turned on through the same kind of warning. Each press moves the selected text, or the last word typed,
+  one step round a circle: ALL CAPS → all lowercase → Sentence case → as it was. A step that changes nothing
+  is skipped; the changed selection stays selected, so the circle goes on with the next press; typing or a
+  click starts a new circle. Letters are changed by the defaults of Unicode, one for one (`ß`, `İ` stay);
+  the layout is not switched. Not where the replacement of symbols is not: a password field, «Exceptions»,
+  a classic console, AnyDesk and RustDesk. No new network request.
+- The replacement of symbols and the change of case work in the program's own text fields too («Write to the
+  author», «Manually» of the exclusions) — right in the field, without the clipboard, as the hotkey does there.
 - In the program's own text fields — «Write to the author» and «Manually» of the exclusions — the hotkey fixes the
   word typed and the selected text right in the field, without the clipboard: a second press gives the word back, and
   the layout switches as anywhere else. Before, the selected text there was never converted, and the word typed only

@@ -223,7 +223,7 @@ fn only_a_text_field_of_this_programs_ui_thread_takes_the_road() {
 /// hands nothing over: the buffer and FR-32 stay as they were for the roads below it.
 #[test]
 fn without_a_field_of_this_program_in_front_nothing_is_handed_over() {
-    buffer_with_ghbdtn();
+    let _turn = buffer_with_ghbdtn();
     let state = || buffer::with(|r| (r.len(), r.cycle_position(), r.in_conversion()));
     let before = state();
     assert!(own_field::in_front().is_none());
@@ -241,9 +241,19 @@ fn without_a_field_of_this_program_in_front_nothing_is_handed_over() {
 // The press, out of a real typing buffer — the same `convert`, and FR-33
 // ---------------------------------------------------------------------------------------
 
+/// ⭐ Stage E127: the circle of the fourth key over a selection is one per process, and a stroke a
+/// typing buffer records closes it (`selection::close_case_circle`): the tests of this file that record
+/// strokes or go round that circle take turns.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A typing buffer on this thread with the hardwired FR-25 cache, recording under US, and the six
-/// strokes of `ghbdtn` in it.
-fn buffer_with_ghbdtn() {
+/// strokes of `ghbdtn` in it — with the turn of [`turn`] (stage E127), held while the guard lives.
+fn buffer_with_ghbdtn() -> std::sync::MutexGuard<'static, ()> {
+    let turn = turn();
     buffer::install_recorder(Recorder::with_capacity(64));
     buffer::with(|recorder| {
         recorder.set_cache(convert::fallback_cache());
@@ -259,6 +269,7 @@ fn buffer_with_ghbdtn() {
             time: 0,
         });
     }
+    turn
 }
 
 /// **FR-33 in a field of this program.** The first press renders the strokes into Russian over the
@@ -266,7 +277,7 @@ fn buffer_with_ghbdtn() {
 /// strokes back over the Russian — `ghbdtn`, the word typed, code unit for code unit.
 #[test]
 fn a_second_press_gives_the_word_back() {
-    buffer_with_ghbdtn();
+    let _turn = buffer_with_ghbdtn();
     let mut field = "Что: ghbdtn".to_owned();
 
     let first = inject::own_field_press().expect("six strokes under US");
@@ -310,7 +321,7 @@ fn a_second_press_gives_the_word_back() {
 /// noted: FR-32 does not move over strokes the press did not convert.
 #[test]
 fn a_run_that_grew_is_not_noted() {
-    buffer_with_ghbdtn();
+    let _turn = buffer_with_ghbdtn();
     let press = inject::own_field_press().expect("six strokes under US");
     buffer::record(KeyEvent {
         vk: 0,
@@ -490,4 +501,174 @@ fn the_field_is_converted_in_place_and_the_clipboard_is_not_touched() {
     assert_eq!(refused, Answer::Refused);
     assert_eq!(field.text(), "ghbdtn");
     drop(other);
+}
+
+// ---------------------------------------------------------------------------------------
+// ⭐ Stage E127 (ТЗ Э127 п. 9) — the third key and the fourth on the same road
+// ---------------------------------------------------------------------------------------
+
+use lang_switcher::own_field::ExtraPress;
+use lang_switcher::selection::Extra;
+
+/// **The word of an extra key** (`Operation::Word`): what the key would put on the screen by the
+/// packet goes into the field — `shown` right left of the caret, replaced by `with`, the caret after
+/// it; a field that does not read `shown` there is not touched.
+#[test]
+fn the_word_of_an_extra_key_is_put_in_the_field() {
+    let word = |shown: &str, with: &str| Operation::Word {
+        field: 0,
+        shown: units(shown),
+        with: units(with),
+    };
+    let (field, caret, answer) = after(&word("(c)", "©"), "Год (c)", (7, 7));
+    assert_eq!((field.as_str(), caret, answer), ("Год ©", 5, Answer::Word));
+    let (field, _, answer) = after(&word("hELLO", "HELLO"), "Say hELLO", (9, 9));
+    assert_eq!((field.as_str(), answer), ("Say HELLO", Answer::Word));
+    let (field, _, answer) = after(&word("hELLO", "HELLO"), "Say hELLO", (3, 3));
+    assert_eq!(
+        (field.as_str(), answer),
+        ("Say hELLO", Answer::Refused),
+        "the caret is not after the word"
+    );
+}
+
+/// **The selection by the rule of an extra key** (`Operation::ExtraSelected`): every rule of the signs
+/// (FR-105); a step of the circle of the case (FR-106) whose new text is to be selected back; nothing
+/// selected, no rule, no case — not touched, the knock (never a hand-back).
+#[test]
+fn the_selection_of_the_field_by_the_rule_of_an_extra_key() {
+    let _turn = turn();
+    let symbols = Operation::ExtraSelected {
+        field: 0,
+        extra: Extra::Symbols,
+    };
+    let (field, caret, answer) = after(&symbols, "a (c) b 1/2", (0, 11));
+    assert_eq!(
+        (field.as_str(), caret, answer),
+        ("a © b ½", 7, Answer::ExtraSelected { changed: true })
+    );
+    for (text, selection) in [("abc", (0, 3)), ("a (c)", (5, 5))] {
+        assert_eq!(
+            after(&symbols, text, selection),
+            (
+                text.to_owned(),
+                selection.1,
+                Answer::ExtraSelected { changed: false }
+            ),
+            "{text:?} {selection:?}"
+        );
+    }
+
+    lang_switcher::selection::close_case_circle();
+    let case = Operation::ExtraSelected {
+        field: 0,
+        extra: Extra::Case,
+    };
+    let before = units("x пРИВЕТ y");
+    let (change, answer) = own_field::decide(&case, &before, (2, 8));
+    let change = change.expect("a step of the circle");
+    assert_eq!(answer, Answer::ExtraSelected { changed: true });
+    assert_eq!(change.range, (2, 8));
+    assert_eq!(text(&change.with), "ПРИВЕТ");
+    assert!(change.select, "the new text is selected back (208.273)");
+    drop(change);
+    for text in ["12345", "שלום"] {
+        let all = (0, text.encode_utf16().count());
+        assert_eq!(
+            after(&case, text, all).2,
+            Answer::ExtraSelected { changed: false },
+            "{text}: no case"
+        );
+    }
+    lang_switcher::selection::close_case_circle();
+}
+
+/// **The press of an extra key with no field of this program in front** — a test process has no UI
+/// window: the roads of every other window (`ExtraPress::NotHere`), nothing handed over.
+#[test]
+fn without_a_field_of_this_program_in_front_an_extra_key_goes_its_roads() {
+    let _turn = buffer_with_ghbdtn();
+    for extra in [Extra::Symbols, Extra::Case] {
+        assert_eq!(own_field::press_extra(extra), ExtraPress::NotHere);
+    }
+    assert_eq!(own_field::finish(), None, "nothing was handed over");
+    assert_eq!(buffer::with(|r| r.len()), Some(6), "the buffer as it was");
+    buffer::uninstall();
+}
+
+/// **The word of the fourth key out of a real typing buffer — one body with the packet** (`inject::
+/// case_word`): the word as on the screen, the next state, and — once the screen took it
+/// (`AfterWord::remember`) — the circle kept at that state, so the next press goes on: ghbdtn → GHBDTN →
+/// ghbdtn → Ghbdtn → ghbdtn. The step of the circle the stand alone used to catch (B11).
+#[test]
+fn the_word_of_the_fourth_key_goes_round_the_circle_out_of_the_typing_buffer() {
+    let _turn = buffer_with_ghbdtn();
+    let mut screen = "ghbdtn".to_owned();
+    for next in ["GHBDTN", "ghbdtn", "Ghbdtn", "ghbdtn", "GHBDTN"] {
+        let word = inject::case_word().expect("the word has case");
+        assert_eq!(text(&word.shown), screen, "what stands on the screen");
+        assert_eq!(text(&word.with), next);
+        word.after.remember();
+        assert!(buffer::is_empty(), "the ring flushed");
+        assert!(buffer::has_case_circle(), "the circle kept");
+        screen = next.to_owned();
+    }
+    buffer::uninstall();
+    lang_switcher::selection::close_case_circle();
+}
+
+/// **The third key and the fourth in a real field of this program, the clipboard not touched** — the
+/// UI thread's half (`own_field::apply`): the signs of the selection; the word of the fourth key; and
+/// the circle of the case over the selection, four presses, the new text selected back each time and
+/// the circle going on (208.273).
+#[test]
+fn the_extra_keys_change_a_real_field_in_place_and_the_clipboard_is_not_touched() {
+    let _turn = turn();
+    lang_switcher::selection::close_case_circle();
+    let field = Field::new("");
+    let raw = field.0.0 as usize;
+
+    let mut answer = None;
+    assert!(
+        clipboard_untouched(|| {
+            field.set("a (c) b 3/4");
+            field.select(0, 11);
+            answer = Some(own_field::apply(&Operation::ExtraSelected {
+                field: raw,
+                extra: Extra::Symbols,
+            }));
+        }),
+        "the clipboard moved"
+    );
+    assert_eq!(answer, Some(Answer::ExtraSelected { changed: true }));
+    assert_eq!(field.text(), "a © b ¾");
+    assert_eq!(field.selection(), (7, 7), "the caret after the new text");
+
+    field.set("Say hELLO");
+    field.select(9, 9);
+    let word = own_field::apply(&Operation::Word {
+        field: raw,
+        shown: units("hELLO"),
+        with: units("HELLO"),
+    });
+    assert_eq!(word, Answer::Word);
+    assert_eq!(field.text(), "Say HELLO");
+
+    field.set("x пРИВЕТ");
+    field.select(2, 8);
+    for expected in ["x ПРИВЕТ", "x привет", "x Привет", "x пРИВЕТ"] {
+        assert!(
+            clipboard_untouched(|| {
+                answer = Some(own_field::apply(&Operation::ExtraSelected {
+                    field: raw,
+                    extra: Extra::Case,
+                }));
+            }),
+            "the clipboard moved"
+        );
+        assert_eq!(answer, Some(Answer::ExtraSelected { changed: true }));
+        assert_eq!(field.text(), expected);
+        assert_eq!(field.selection(), (2, 8), "{expected}: selected back");
+    }
+    lang_switcher::selection::close_case_circle();
 }

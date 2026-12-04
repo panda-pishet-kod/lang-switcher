@@ -1515,6 +1515,60 @@ impl SymbolUndo {
     }
 }
 
+/// How many UTF-16 units of the word one circle of the change of case keeps — FR-106: the ring holds
+/// 256 strokes (FR-07), and a stroke puts one unit on the screen, at most two.
+pub const CASE_UNITS: usize = 512;
+
+/// ⭐ **The circle of the fourth key over the word** — FR-106, п. 4 and п. 6 of the TZ of E127: the
+/// text «как было» before the first press, and the state of the circle the text on the screen stands
+/// in now. The next press of the fourth key goes one step further from it.
+///
+/// The shape of [`SymbolUndo`]: fixed arrays and `Copy`, so that forgetting it is a store and never a
+/// free — the hook callback forgets it on the next key (NFR-03); zeroed when forgotten (SEC-02,
+/// [`Recorder::forget_case_circle`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaseCircle {
+    as_was: [u16; CASE_UNITS],
+    len: u16,
+    state: u8,
+}
+
+impl Default for CaseCircle {
+    fn default() -> Self {
+        Self {
+            as_was: [0; CASE_UNITS],
+            len: 0,
+            state: crate::case::State::AsWas.as_byte(),
+        }
+    }
+}
+
+impl CaseCircle {
+    /// The text before the first press and the state the screen stands in; `None` when the text is
+    /// empty or does not fit.
+    pub fn new(as_was: &[u16], state: crate::case::State) -> Option<Self> {
+        if as_was.is_empty() || as_was.len() > CASE_UNITS {
+            return None;
+        }
+
+        let mut circle = Self::default();
+        circle.as_was[..as_was.len()].copy_from_slice(as_was);
+        circle.len = as_was.len() as u16;
+        circle.state = state.as_byte();
+        Some(circle)
+    }
+
+    /// The text before the first press of the circle.
+    pub fn as_was(&self) -> &[u16] {
+        &self.as_was[..usize::from(self.len)]
+    }
+
+    /// The state the text on the screen stands in.
+    pub fn state(&self) -> crate::case::State {
+        crate::case::State::from_byte(self.state)
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // The recorder
 // ---------------------------------------------------------------------------------------
@@ -1545,6 +1599,10 @@ pub struct Recorder {
     /// ⭐ **What the third key just replaced** — FR-105, stage E124 ([`SymbolUndo`]): the next press
     /// of the third key puts it back. Forgotten by any key that goes down and by every flush.
     symbol_undo: Option<SymbolUndo>,
+    /// ⭐ **The circle of the fourth key over the word** — FR-106, stage E127 ([`CaseCircle`]): the next
+    /// press of the fourth key goes on from it. Forgotten when [`Self::symbol_undo`] is: by any key
+    /// that goes down and by every flush ([`Self::forget_extra_memory`]).
+    case_circle: Option<CaseCircle>,
     /// **The position counter of FR-32**: how many presses of the hotkey have been applied to
     /// the strokes the ring is holding right now.
     ///
@@ -1785,6 +1843,7 @@ impl Recorder {
             held: Held::default(),
             converted: false,
             symbol_undo: None,
+            case_circle: None,
             cycle: 0,
             verify: None,
             stamp: None,
@@ -2145,6 +2204,43 @@ impl Recorder {
         }
     }
 
+    /// ⭐ **Remembers the circle of the fourth key** — FR-106. The caller has flushed the ring first
+    /// ([`Self::reset`]): the strokes no longer describe the screen.
+    pub fn set_case_circle(&mut self, circle: CaseCircle) {
+        self.case_circle = Some(circle);
+    }
+
+    /// Whether the next press of the fourth key goes on with a circle.
+    pub fn has_case_circle(&self) -> bool {
+        self.case_circle.is_some()
+    }
+
+    /// The circle to go on with, taken: the copy is the caller's to zero (SEC-02).
+    pub fn take_case_circle(&mut self) -> Option<CaseCircle> {
+        let circle = self.case_circle;
+        self.forget_case_circle();
+        circle
+    }
+
+    /// Forgets the circle — the slot zeroed first (SEC-02), then empty. A store and no free: it is
+    /// called from the hook callback (NFR-03).
+    pub fn forget_case_circle(&mut self) {
+        if let Some(circle) = self.case_circle.as_mut() {
+            zero_slice(core::slice::from_mut(circle));
+            self.case_circle = None;
+        }
+    }
+
+    /// ⭐ **The memories of the extra keys, forgotten together** — the replacement the third key can
+    /// put back (FR-105) and the circle of the fourth (FR-106): «сразу после» ends for both at the same
+    /// moments — any key that goes down, every flush of FR-10. The circle over a selection is closed
+    /// at the same moments ([`crate::selection::close_case_circle`]).
+    pub fn forget_extra_memory(&mut self) {
+        self.forget_symbol_undo();
+        self.forget_case_circle();
+        crate::selection::close_case_circle();
+    }
+
     /// The whole rule set of FR-10 and the recording of FR-04, for one keystroke.
     ///
     /// Called from [`crate::hook::classify`], which means: inside the hook callback, after
@@ -2225,7 +2321,8 @@ impl Recorder {
 
         // ⭐ FR-105: a key that goes down — typed, a command, a boundary — ends «сразу после замены».
         // The modifiers above do not: the double press of `Shift` may be the third key itself.
-        self.forget_symbol_undo();
+        // FR-106: and the circle of the fourth key with it (п. 6 of the TZ of E127: «любой набор»).
+        self.forget_extra_memory();
 
         let mut mods = self.mods_now(key.flags);
 
@@ -2947,8 +3044,9 @@ impl Recorder {
         self.ring.clear();
         self.set_cycle(0);
 
-        // FR-105: every flush of the table of FR-10 ends the moment a replacement can be put back.
-        self.forget_symbol_undo();
+        // FR-105: every flush of the table of FR-10 ends the moment a replacement can be put back —
+        // FR-106: and the circle of the fourth key (a click, a change of focus).
+        self.forget_extra_memory();
 
         // **FR-14** — task Т-48-2, and it is here for the reason the counter of FR-34 is: every
         // rule of the FR-10 table that empties the ring arrives at this one function, so there
@@ -3529,6 +3627,12 @@ pub fn is_empty() -> bool {
 /// is no buffer.
 pub fn has_symbol_undo() -> bool {
     with(|recorder| recorder.has_symbol_undo()).unwrap_or(false)
+}
+
+/// ⭐ Whether the next press of the fourth key goes on with a circle over the word (FR-106). `false`
+/// when there is no buffer.
+pub fn has_case_circle() -> bool {
+    with(|recorder| recorder.has_case_circle()).unwrap_or(false)
 }
 
 #[cfg(test)]

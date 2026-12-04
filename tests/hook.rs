@@ -54,6 +54,7 @@ fn armed() -> Mode {
         viewer_in_front: false,
         switch: hook::SwitchKey::NONE,
         replace: hook::SwitchKey::NONE,
+        case: hook::SwitchKey::NONE,
     }
 }
 
@@ -76,6 +77,7 @@ fn passed_on() -> Outcome {
         probe_layout: false,
         fire_switch: false,
         fire_replace: false,
+        fire_case: false,
         mask_menu: false,
         resend: false,
     }
@@ -148,6 +150,7 @@ fn the_hook_starts_disarmed_until_the_configuration_is_published() {
         viewer_in_front: false,
         switch: hook::SwitchKey::NONE,
         replace: hook::SwitchKey::NONE,
+        case: hook::SwitchKey::NONE,
     };
 
     // FR-95 suppresses the hotkey "когда программа активна", and this program is not yet known
@@ -1264,7 +1267,7 @@ fn every_private_message_of_this_module_is_gated_on_state_the_sender_cannot_writ
     assert_eq!(
         arms,
         vec![
-            "WM_APP_HOTKEY | WM_APP_SWITCH_KEY | WM_APP_REPLACE_KEY => {",
+            "WM_APP_HOTKEY | WM_APP_SWITCH_KEY | WM_APP_REPLACE_KEY | WM_APP_CASE_KEY => {",
             "WM_APP_FAIL_SAFE => {",
             "WM_APP_SEED_CAPS => {",
             "WM_APP_RESEND => {",
@@ -1276,6 +1279,10 @@ fn every_private_message_of_this_module_is_gated_on_state_the_sender_cannot_writ
     // here — and is argued at its constant: a forgery buys the replacement of a rule at the end of
     // what the person typed, or in their selection — the reach `WM_APP_HOTKEY` has always given, over
     // the person's own text.
+    //
+    // ⭐ FR-106, stage E127: `WM_APP_CASE_KEY` shares the first arm the same way — it only counts a
+    // handoff — and is argued at its constant: a forgery buys a change of the case of the word the
+    // person typed last, or of their selection — the reach of `WM_APP_REPLACE_KEY`.
 
     // ⭐ Stage Э122, решение 208.253: `WM_APP_RESEND` sends the keys the callback itself held back
     // from a viewer a moment before, out of a slot it takes whole — a forgery finds the slot empty
@@ -1756,6 +1763,7 @@ fn armed_in_an_excluded_process() -> Mode {
         hotkey_yields: true,
         switch: hook::SwitchKey::NONE,
         replace: hook::SwitchKey::NONE,
+        case: hook::SwitchKey::NONE,
         ..armed()
     }
 }
@@ -3597,6 +3605,7 @@ fn in_an_excluded_process_the_double_press_converts_nothing() {
         hotkey_yields: true,
         switch: hook::SwitchKey::NONE,
         replace: hook::SwitchKey::NONE,
+        case: hook::SwitchKey::NONE,
         ..armed_on_double_shift()
     };
 
@@ -3954,6 +3963,7 @@ fn armed_on_two(first: (u16, u16), second: (u16, u16)) -> Mode {
         hotkey_tap: fix.tap,
         switch: hook::SwitchKey::from_word(second.0, second.1),
         replace: hook::SwitchKey::NONE,
+        case: hook::SwitchKey::NONE,
         ..armed()
     }
 }

@@ -156,6 +156,9 @@ pub enum Refusal {
     /// ⭐ **The key already replaces signs** — a capture of the first or the second key while the
     /// third, «Заменить знаки», is in force with that main key (FR-105, stage E124).
     TakenByReplace,
+    /// ⭐ **The key already changes the case** — a capture of the first, the second or the third key
+    /// while the fourth, «Сменить регистр», is in force with that main key (FR-106, stage E127).
+    TakenByCase,
 }
 
 impl Refusal {
@@ -179,6 +182,8 @@ impl Refusal {
             Self::WindowsSwitch => IDS_CAPTURE_WINDOWS_SWITCH,
             // FR-105, stage E124 — text 7 of the TZ, accepted by the owner (208.260).
             Self::TakenByReplace => crate::settings::IDS_CAPTURE_TAKEN_REPLACE,
+            // FR-106, stage E127 — text 5 of section 2 of the TZ, accepted by the owner (208.264).
+            Self::TakenByCase => crate::settings::IDS_CAPTURE_TAKEN_CASE,
         }
     }
 }
@@ -212,6 +217,9 @@ pub enum CaptureTarget {
     /// rules of the first (п. 6 of the TZ) — a key, a combination, the double press of `Shift`, the tap
     /// of `Ctrl+Alt`; a lone `Ctrl` is refused as a modifier on its own.
     Replace,
+    /// ⭐ The fourth hotkey — `[case_hotkey]`, «Сменить регистр» (FR-106, stage E127): taken by the
+    /// rules of the third (п. 10 of the TZ).
+    Case,
 }
 
 /// What one press during a capture amounts to.
@@ -683,12 +691,15 @@ pub struct CaptureSession {
     /// The other hotkey in force — its code and set — which the press must not share its main key
     /// with ([`crate::settings::same_main_key`]); `None` — there is no other.
     other: Option<(u16, u16)>,
-    /// ⭐ **One more hotkey in force, and the refusal its main key earns** — FR-105, stage E124: three
-    /// keys, so a capture has two others. Set by [`Self::also_taken`]; `None` — there is none.
-    also: Option<((u16, u16), Refusal)>,
+    /// ⭐ **More hotkeys in force, and the refusal each main key earns** — FR-105, stage E124, and
+    /// FR-106, stage E127: four keys, so a capture has three others — the `other` above and two more.
+    /// Set by [`Self::also_taken`], one after the other; `None` — there is none in that place.
+    also: [Option<((u16, u16), Refusal)>; 2],
     /// ⭐ The third hotkey the callback will be given back when this capture ends (FR-105): a capture
-    /// suspends all three keys, as it suspends both (§3 of the design of 208.228).
+    /// suspends all the keys, as it suspends both (§3 of the design of 208.228).
     published_replace: (u16, u16),
+    /// ⭐ The fourth hotkey the callback will be given back when this capture ends (FR-106).
+    published_case: (u16, u16),
     /// The `Ctrl` down in a capture of the second key — its side, zero for none (В-4).
     ctrl_side: u16,
     /// The tap of that `Ctrl`, by the hook's own rule of times ([`crate::hook::Taps::single`]).
@@ -822,10 +833,13 @@ impl CaptureSession {
     pub fn arm_for(target: CaptureTarget, previous: Hotkey, other: Option<(u16, u16)>) -> Self {
         let published = crate::hook::hotkeys();
         let published_replace = crate::hook::replace_hotkey();
+        let published_case = crate::hook::case_hotkey();
 
         crate::hook::set_hotkeys((NO_HOTKEY_VK, 0), (NO_HOTKEY_VK, 0));
         // FR-105: the third key too — a capture suspends every hotkey.
         crate::hook::set_replace_hotkey((NO_HOTKEY_VK, 0));
+        // FR-106: and the fourth.
+        crate::hook::set_case_hotkey((NO_HOTKEY_VK, 0));
 
         // ⚠ Task T-36-6 left this call exactly where it was and took away only the belief about
         // it: the flag is cleared, and `app::window_proc` publishes `tray.enabled()` back over it
@@ -839,8 +853,9 @@ impl CaptureSession {
             published,
             target,
             other,
-            also: None,
+            also: [None; 2],
             published_replace,
+            published_case,
             ctrl_side: 0,
             ctrl_taps: crate::hook::Taps::NONE,
             chord: ChordCapture::default(),
@@ -850,10 +865,16 @@ impl CaptureSession {
     }
 
     /// ⭐ **The capture with one more hotkey in force** — FR-105, stage E124: `taken` is its code and
-    /// set, `refusal` what a press of its main key is told. `None` — nothing more is in force.
+    /// set, `refusal` what a press of its main key is told. `None` — nothing more is in force. Called
+    /// once for each other key beyond `other` (FR-106: twice), each call takes the next place; a call
+    /// beyond the places is ignored.
     #[must_use]
     pub fn also_taken(mut self, taken: Option<(u16, u16)>, refusal: Refusal) -> Self {
-        self.also = taken.map(|taken| (taken, refusal));
+        if let Some(place) = self.also.iter_mut().find(|place| place.is_none()) {
+            *place = taken.map(|taken| (taken, refusal));
+        }
+        // An empty place stays empty — and the next call takes it: a key that is not in force holds
+        // no place.
         self
     }
 
@@ -867,8 +888,9 @@ impl CaptureSession {
             published: ((NO_HOTKEY_VK, 0), (NO_HOTKEY_VK, 0)),
             target,
             other,
-            also: None,
+            also: [None; 2],
             published_replace: (NO_HOTKEY_VK, 0),
+            published_case: (NO_HOTKEY_VK, 0),
             ctrl_side: 0,
             ctrl_taps: crate::hook::Taps::NONE,
             chord: ChordCapture::default(),
@@ -939,12 +961,15 @@ impl CaptureSession {
     fn taken_by_other(&self) -> Refusal {
         match self.target {
             CaptureTarget::Fix => Refusal::TakenBySwitch,
-            CaptureTarget::Switch | CaptureTarget::Replace => Refusal::TakenByFix,
+            CaptureTarget::Switch | CaptureTarget::Replace | CaptureTarget::Case => {
+                Refusal::TakenByFix
+            }
         }
     }
 
     /// **The refusal of `taken`, when another hotkey in force holds its main key** — the other of
-    /// [`Self::arm_for`] first, then the one of [`Self::also_taken`] (FR-105); `None` — it is free.
+    /// [`Self::arm_for`] first, then those of [`Self::also_taken`] in their order (FR-105, FR-106);
+    /// `None` — it is free.
     fn taken_by(&self, taken: (u16, u16)) -> Option<Refusal> {
         if self
             .other
@@ -954,8 +979,10 @@ impl CaptureSession {
         }
 
         self.also
-            .filter(|(also, _)| crate::settings::same_main_key(taken, *also))
-            .map(|(_, refusal)| refusal)
+            .iter()
+            .flatten()
+            .find(|(also, _)| crate::settings::same_main_key(taken, *also))
+            .map(|(_, refusal)| *refusal)
     }
 
     /// One event of this capture without the tap of `Ctrl+Alt` — the lone `Ctrl` of the second key,
@@ -1064,6 +1091,11 @@ impl CaptureSession {
     pub fn published_replace(&self) -> (u16, u16) {
         self.published_replace
     }
+
+    /// The fourth hotkey the callback will be given back when this capture ends (FR-106).
+    pub fn published_case(&self) -> (u16, u16) {
+        self.published_case
+    }
 }
 
 /// The three codes of `Ctrl` — the neutral one the queue reports and the two sides.
@@ -1122,5 +1154,7 @@ impl Drop for CaptureSession {
         crate::hook::set_hotkeys(fix, switch);
         // FR-105: and the third, in its own.
         crate::hook::set_replace_hotkey(self.published_replace);
+        // FR-106: and the fourth.
+        crate::hook::set_case_hotkey(self.published_case);
     }
 }

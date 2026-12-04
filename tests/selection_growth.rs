@@ -295,6 +295,12 @@ impl SelectionPath for Tape {
         taken_whole()
     }
 
+    // FR-106, stage E127 (решение 208.273): the selection back of the text the fourth key pasted —
+    // never asked here, the tape drives the translation.
+    fn select_back(&mut self, _stops: usize) -> Dispatched {
+        taken_whole()
+    }
+
     fn switch(&mut self, _target: LayoutId) {}
 
     fn restore_clipboard(&mut self, _snapshot: &Snapshot, _answer: ProbeAnswer) {}
