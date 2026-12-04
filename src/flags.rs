@@ -1803,6 +1803,23 @@ pub fn is_on() -> bool {
     FLAG_ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Whether a list of layouts the program opened is in its session — published by the tray (the UI
+/// thread) when the session begins and ends, and read by the watcher's answers to
+/// [`WM_APP_LIST_OPEN`] and [`WM_APP_LIST_CURSOR`]: they act for a session and for nothing else
+/// (SEC-05 — a forged message outside one buys nothing). Task T-128-5: a list is opened whatever
+/// the icon, so the switch of the flag no longer says whether one is wanted.
+static LIST_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Publishes whether a list is asked for — the tray, on the UI thread.
+pub fn set_list_asked(asked: bool) {
+    LIST_ASKED.store(asked, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a list is asked for — any thread, one relaxed load.
+pub fn list_asked() -> bool {
+    LIST_ASKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `WM_APP + 25`, posted to the UI window: re-read the layout for the flag now. The first number
 /// free above `app::WM_APP_OWN_LAYOUT` (`+ 24`). SEC-05: it carries nothing, and a forged one buys
 /// its sender one reading of the layout of the window in front.
@@ -2398,11 +2415,12 @@ pub(crate) fn start_list_cursor() {
 }
 
 /// One tick of [`LIST_CURSOR_TIMER_ID`] on the watcher thread — answers whether to look again.
-/// The flag gone off ends the looks; the list up → [`cursor_to_selected_row`], once.
+/// The session of the list gone ends the looks (T-128-5: [`list_asked`], whatever the icon); the
+/// list up → [`cursor_to_selected_row`], once.
 pub(crate) fn list_cursor_tick() -> bool {
     use std::sync::atomic::Ordering;
 
-    if !is_on() {
+    if !list_asked() {
         return false;
     }
 
@@ -2511,11 +2529,12 @@ fn selected_row(
 
 /// The watcher's answer to [`WM_APP_LIST_OPEN`] — Windows 11: the input indicator pressed by UI
 /// Automation `Invoke` (PROBE Э119-П, every time), or [`WM_APP_LIST_MISSING`] back to the UI thread
-/// when there is no indicator to press. Nothing when the flag went off meanwhile.
+/// when there is no indicator to press. Nothing when no session of a list is open (T-128-5:
+/// [`list_asked`], whatever the icon).
 pub(crate) fn answer_list_open() {
     use windows::Win32::UI::Accessibility::{IUIAutomationInvokePattern, UIA_InvokePatternId};
 
-    if !is_on() {
+    if !list_asked() {
         return;
     }
 

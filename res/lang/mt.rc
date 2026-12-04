@@ -309,6 +309,7 @@ BEGIN
     IDS_HINT_TEXT           "Biex il-bandiera tidher dejjem fuq it-taskbar, ixgħel Lang Switcher fl-Issettjar: Personalizzazzjoni → Taskbar → wessa' “Ikoni oħra tas-system tray”. Għalissa qiegħda taħt il-vleġġa ^."
     IDS_HINT_TEXT_10        "Biex il-bandiera tidher dejjem fuq it-taskbar, ixgħel Lang Switcher fl-Issettjar: Personalizzazzjoni → Taskbar → “Agħżel liema ikoni jidhru fuq it-taskbar”. Għalissa qiegħda taħt il-vleġġa ^."
     IDS_HINT_OPEN           "Iftaħ l-Issettjar ta' Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "X'hemm ġdid f'{0}…"
     IDS_UPDATES_SWITCH      "Għarrafni bl-aġġornamenti tal-programm"
     IDS_NEWS_OFF_IN_FILE    "L-aħbarijiet tal-awtur huma mitfija fil-fajl tal-issettjar"

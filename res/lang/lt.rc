@@ -307,6 +307,7 @@ BEGIN
     IDS_HINT_TEXT           "Kad vėliavėlė visada būtų matoma užduočių juostoje, įjunkite Lang Switcher parametruose: Suasmeninimas → Užduočių juosta → išskleiskite „Kitos sistemos dėklo piktogramos“. Kol kas ji po rodykle ^."
     IDS_HINT_TEXT_10        "Kad vėliavėlė visada būtų matoma užduočių juostoje, įjunkite Lang Switcher parametruose: Suasmeninimas → Užduočių juosta → „Pasirinkite, kurios piktogramos rodomos užduočių juostoje“. Kol kas ji po rodykle ^."
     IDS_HINT_OPEN           "Atidaryti Windows parametrus"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Kas naujo versijoje {0}…"
     IDS_UPDATES_SWITCH      "Pranešti apie programos naujinimus"
     IDS_NEWS_OFF_IN_FILE    "Autoriaus naujienos išjungtos parametrų faile"

@@ -307,6 +307,7 @@ BEGIN
     IDS_HINT_TEXT           "Aby bola vlajka na paneli úloh vždy vidieť, zapnite Lang Switcher v Nastaveniach: Prispôsobenie → Panel úloh → rozbaľte „Ďalšie ikony oblasti oznámení“. Zatiaľ je pod šípkou ^."
     IDS_HINT_TEXT_10        "Aby bola vlajka na paneli úloh vždy vidieť, zapnite Lang Switcher v Nastaveniach: Prispôsobenie → Panel úloh → „Vyberte ikony, ktoré sa zobrazia na paneli úloh“. Zatiaľ je pod šípkou ^."
     IDS_HINT_OPEN           "Otvoriť Nastavenia Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Novinky vo verzii {0}…"
     IDS_UPDATES_SWITCH      "Informovať o aktualizáciách programu"
     IDS_NEWS_OFF_IN_FILE    "Novinky od autora sú vypnuté v súbore nastavení"

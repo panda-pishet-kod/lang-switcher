@@ -312,6 +312,7 @@ BEGIN
     IDS_HINT_TEXT           "Para que la bandera esté siempre a la vista en la barra de tareas, active Lang Switcher en Configuración: Personalización → Barra de tareas → despliegue «Otros iconos de la bandeja del sistema». Por ahora está bajo la flecha ^."
     IDS_HINT_TEXT_10        "Para que la bandera esté siempre a la vista en la barra de tareas, active Lang Switcher en Configuración: Personalización → Barra de tareas → «Seleccionar los iconos que aparecen en la barra de tareas». Por ahora está bajo la flecha ^."
     IDS_HINT_OPEN           "Abrir Configuración de Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Novedades de la {0}…"
     IDS_UPDATES_SWITCH      "Avisarme de las actualizaciones del programa"
     IDS_NEWS_OFF_IN_FILE    "Las noticias del autor están desactivadas en el archivo de configuración"

@@ -315,6 +315,7 @@ BEGIN
     IDS_HINT_TEXT           "Pour garder le drapeau visible dans la barre des tâches, activez Lang Switcher dans Paramètres : Personnalisation → Barre des tâches → développez « Autres icônes de la barre d'état système ». Pour l'instant, il est sous la flèche ^."
     IDS_HINT_TEXT_10        "Pour garder le drapeau visible dans la barre des tâches, activez Lang Switcher dans Paramètres : Personnalisation → Barre des tâches → « Sélectionner les icônes à afficher dans la barre des tâches ». Pour l'instant, il est sous la flèche ^."
     IDS_HINT_OPEN           "Ouvrir les Paramètres Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Nouveautés de la {0}…"
     IDS_UPDATES_SWITCH      "M'informer des mises à jour du programme"
     IDS_NEWS_OFF_IN_FILE    "Les nouvelles de l'auteur sont désactivées dans le fichier de paramètres"

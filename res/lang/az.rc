@@ -311,6 +311,7 @@ BEGIN
     IDS_HINT_TEXT           "Bayrağın tapşırıqlar panelində həmişə görünməsi üçün Parametrlərdə Lang Switcher proqramını aktiv edin: Fərdiləşdirmə → Tapşırıqlar paneli → «Digər sistem nişanları» bölməsini genişləndirin. Hələlik o, ^ oxunun altındadır."
     IDS_HINT_TEXT_10        "Bayrağın tapşırıqlar panelində həmişə görünməsi üçün Parametrlərdə Lang Switcher proqramını aktiv edin: Fərdiləşdirmə → Tapşırıqlar paneli → «Tapşırıqlar panelində hansı nişanların görünəcəyini seçin». Hələlik o, ^ oxunun altındadır."
     IDS_HINT_OPEN           "Windows parametrlərini aç"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "{0} versiyasında yeniliklər…"
     IDS_UPDATES_SWITCH      "Proqramın yeniləmələri barədə xəbər ver"
     IDS_NEWS_OFF_IN_FILE    "Müəllifin xəbərləri parametrlər faylında söndürülüb"

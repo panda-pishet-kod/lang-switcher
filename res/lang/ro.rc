@@ -311,6 +311,7 @@ BEGIN
     IDS_HINT_TEXT           "Ca steagul să fie mereu vizibil pe bara de activități, activați Lang Switcher în Setări: Personalizare → Bară de activități → extindeți „Alte pictograme din tava de sistem”. Deocamdată este sub săgeata ^."
     IDS_HINT_TEXT_10        "Ca steagul să fie mereu vizibil pe bara de activități, activați Lang Switcher în Setări: Personalizare → Bară de activități → „Selectați pictogramele care apar pe bara de activități”. Deocamdată este sub săgeata ^."
     IDS_HINT_OPEN           "Deschidere Setări Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Noutăți în {0}…"
     IDS_UPDATES_SWITCH      "Anunțarea actualizărilor programului"
     IDS_NEWS_OFF_IN_FILE    "Noutățile autorului sunt dezactivate în fișierul de setări"

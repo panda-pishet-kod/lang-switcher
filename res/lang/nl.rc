@@ -309,6 +309,7 @@ BEGIN
     IDS_HINT_TEXT           "Om de vlag altijd zichtbaar te houden op de taakbalk, zet je Lang Switcher aan in Instellingen: Personalisatie → Taakbalk → vouw “Andere systeemvakpictogrammen” uit. Voorlopig staat hij onder de pijl ^."
     IDS_HINT_TEXT_10        "Om de vlag altijd zichtbaar te houden op de taakbalk, zet je Lang Switcher aan in Instellingen: Personalisatie → Taakbalk → “Selecteren welke pictogrammen op de taakbalk worden weergegeven”. Voorlopig staat hij onder de pijl ^."
     IDS_HINT_OPEN           "Windows-instellingen openen"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Nieuw in {0}…"
     IDS_UPDATES_SWITCH      "Meld updates van het programma"
     IDS_NEWS_OFF_IN_FILE    "Nieuws van de auteur staat uit in het instellingenbestand"

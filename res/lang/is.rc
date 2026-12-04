@@ -309,6 +309,7 @@ BEGIN
     IDS_HINT_TEXT           "Til að fáninn sjáist alltaf á verkstikunni skaltu kveikja á Lang Switcher í Stillingum: Sérstilling → Verkstika → opnaðu „Önnur tákn í kerfisbakka“. Í bili er hann undir örinni ^."
     IDS_HINT_TEXT_10        "Til að fáninn sjáist alltaf á verkstikunni skaltu kveikja á Lang Switcher í Stillingum: Sérstilling → Verkstika → „Veldu hvaða tákn birtast á verkstikunni“. Í bili er hann undir örinni ^."
     IDS_HINT_OPEN           "Opna Windows-stillingar"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Nýtt í {0}…"
     IDS_UPDATES_SWITCH      "Láta mig vita af uppfærslum forritsins"
     IDS_NEWS_OFF_IN_FILE    "Slökkt er á fréttum höfundar í stillingaskránni"

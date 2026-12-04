@@ -307,6 +307,7 @@ BEGIN
     IDS_HINT_TEXT           "Hvis flaget altid skal kunne ses på proceslinjen, skal du slå Lang Switcher til i Indstillinger: Tilpasning → Proceslinje → udvid »Andre ikoner i systembakken«. Indtil videre ligger det under pilen ^."
     IDS_HINT_TEXT_10        "Hvis flaget altid skal kunne ses på proceslinjen, skal du slå Lang Switcher til i Indstillinger: Tilpasning → Proceslinje → »Vælg, hvilke ikoner der skal vises på proceslinjen«. Indtil videre ligger det under pilen ^."
     IDS_HINT_OPEN           "Åbn Windows-indstillinger"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Nyt i {0}…"
     IDS_UPDATES_SWITCH      "Fortæl mig om opdateringer af programmet"
     IDS_NEWS_OFF_IN_FILE    "Nyheder fra forfatteren er slået fra i indstillingsfilen"

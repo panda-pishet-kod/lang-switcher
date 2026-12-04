@@ -310,6 +310,7 @@ BEGIN
     IDS_HINT_TEXT           "Para deixar a bandeira sempre visível na barra de tarefas, ative o Lang Switcher em Configurações: Personalização → Barra de Tarefas → expanda “Outros ícones da bandeja do sistema”. Por enquanto, ela está sob a seta ^."
     IDS_HINT_TEXT_10        "Para deixar a bandeira sempre visível na barra de tarefas, ative o Lang Switcher em Configurações: Personalização → Barra de Tarefas → “Selecionar quais ícones aparecem na barra de tarefas”. Por enquanto, ela está sob a seta ^."
     IDS_HINT_OPEN           "Abrir as Configurações do Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Novidades da {0}…"
     IDS_UPDATES_SWITCH      "Avisar sobre atualizações do programa"
     IDS_NEWS_OFF_IN_FILE    "As notícias do autor estão desativadas no arquivo de configurações"

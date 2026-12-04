@@ -119,9 +119,10 @@ const DIALOG_UP: bool = true;
 ///
 /// Written out here on purpose. These seven lines are the requirement; the module's own
 /// resources are the implementation, and a test must not check one against itself.
-const FR_91: [Option<&str>; 8] = [
+const FR_91: [Option<&str>; 9] = [
     Some("Приостановить"),
     None,
+    Some("Раскладки…"),
     Some("Настройки…"),
     Some("Запускать при входе в систему"),
     None,
@@ -134,9 +135,10 @@ const FR_91: [Option<&str>; 8] = [
 
 /// The same seven lines with the program suspended — the first line of FR-91 is a pair and
 /// this is its other word.
-const FR_91_SUSPENDED: [Option<&str>; 8] = [
+const FR_91_SUSPENDED: [Option<&str>; 9] = [
     Some("Возобновить"),
     None,
+    Some("Раскладки…"),
     Some("Настройки…"),
     Some("Запускать при входе в систему"),
     None,
@@ -147,9 +149,10 @@ const FR_91_SUSPENDED: [Option<&str>; 8] = [
 
 /// The same seven lines with processing switched off after the panics of FR-99 — task T-34-5,
 /// finding Н84: the first line is greyed and says why, and nothing else moves.
-const FR_91_DISARMED: [Option<&str>; 8] = [
+const FR_91_DISARMED: [Option<&str>; 9] = [
     Some("Возобновить — нужен перезапуск"),
     None,
+    Some("Раскладки…"),
     Some("Настройки…"),
     Some("Запускать при входе в систему"),
     None,
@@ -163,9 +166,10 @@ const FR_91_DISARMED: [Option<&str>; 8] = [
 /// ⚠ The **composition** is identical and only the words move: five commands and the same two
 /// rules in the same places. A translation that quietly dropped or added an entry would be a
 /// different menu, and FR-91 fixes the menu.
-const FR_91_ENGLISH: [Option<&str>; 8] = [
+const FR_91_ENGLISH: [Option<&str>; 9] = [
     Some("Suspend"),
     None,
+    Some("Layouts…"),
     Some("Settings…"),
     Some("Start when I sign in"),
     None,
@@ -251,7 +255,7 @@ fn product_strings(language: settings::Language) -> MutexGuard<'static, ()> {
 /// The menu of FR-91 entry for entry: which lines are rules, and the labels of the commands, in
 /// order, against the literals of the block. Read out of the menu's own record of its lines —
 /// the record the menu of the shell is described from.
-fn assert_menu_is(menu: &Menu, block: &[Option<&str>; 8]) {
+fn assert_menu_is(menu: &Menu, block: &[Option<&str>; 9]) {
     assert_eq!(
         block.len(),
         usize::try_from(tray::MENU_ENTRY_COUNT).expect("the count fits in a usize"),
@@ -732,18 +736,18 @@ fn nothing_is_greyed_while_fr99_is_not_holding_and_nothing_when_it_suspends() {
 /// The menu positions of the two entries the open dialog takes away because they edit the
 /// configuration — the FR-91 block read top to bottom, rules included: «Приостановить»,
 /// «Запускать при входе в систему».
-const LOCKED_POSITIONS: [u32; 2] = [0, 3];
+const LOCKED_POSITIONS: [u32; 2] = [0, 4];
 
 /// The two **doors** — «Настройки…» and «О программе» — which either modal window takes away
 /// since task T-43-4 (finding С21): a modal window opened over another is the finding.
-const DOOR_POSITIONS: [u32; 2] = [2, 6];
+const DOOR_POSITIONS: [u32; 2] = [3, 7];
 
-/// The two entries no window takes away: «Написать автору…» and «Выход».
+/// The entries no window takes away: «Раскладки…» (T-128-5), «Написать автору…» and «Выход».
 ///
 /// ⚠ Until task T-43-4 this constant read `[2, 5, 6]` and its comment «Настройки…», «О
 /// программе», «Выход» — a comment left behind by task Т-32-4, which put «Написать автору…» at
 /// position 5 and pushed «Выход» to 7, where nothing looked at it.
-const LIVE_POSITIONS: [u32; 2] = [5, 7];
+const LIVE_POSITIONS: [u32; 3] = [2, 6, 8];
 
 /// **Criterion 6 of task T-13-14 — the view**, widened by task T-43-4. Built with the dialog up,
 /// the menu carries `MF_GRAYED` on the two entries that edit the configuration and on the two
@@ -812,8 +816,9 @@ fn an_open_dialog_greys_the_two_entries_that_edit_the_configuration() {
         );
     }
 
-    // The builder's record, which is what the drawing picks its ink by. The six commands in
-    // menu order: toggle, settings, autostart, write, about, exit — «Написать автору…» arrived
+    // The builder's record, which is what the drawing picks its ink by. The seven commands in
+    // menu order: toggle, layouts (T-128-5, opens no window of the program), settings, autostart,
+    // write, about, exit — «Написать автору…» arrived
     // with task Т-32-4 and changes no configuration, so it stays available like «Выход».
     let record: Vec<bool> = menu.items().iter().map(|item| item.enabled).collect();
 
@@ -821,7 +826,7 @@ fn an_open_dialog_greys_the_two_entries_that_edit_the_configuration() {
 
     assert_eq!(
         record,
-        vec![false, false, false, true, false, true],
+        vec![false, true, false, false, true, false, true],
         "the record and Windows must say the same thing about every entry"
     );
 
@@ -972,7 +977,7 @@ fn an_open_about_window_greys_both_doors_and_nothing_else() {
 
     assert_eq!(
         record,
-        vec![true, false, true, true, false, true],
+        vec![true, true, false, true, true, false, true],
         "the record and Windows must say the same thing about every entry"
     );
 
@@ -1529,23 +1534,23 @@ fn the_autostart_entry_shows_the_check_mark_of_the_configuration() {
     );
 
     assert!(
-        is_checked(&on, 3),
+        is_checked(&on, 4),
         "`general.autostart` = true must show a check mark"
     );
     assert!(
-        !is_checked(&off, 3),
+        !is_checked(&off, 4),
         "`general.autostart` = false must not show one"
     );
 
     // The builder's record agrees with what Windows shows. Not a duplicate of the above:
     // the drawing of T-11-10 paints the mark from this very field, so the two must never
     // part ways.
-    assert!(on.items()[2].checked, "the record behind the drawn mark");
-    assert!(!off.items()[2].checked);
+    assert!(on.items()[3].checked, "the record behind the drawn mark");
+    assert!(!off.items()[3].checked);
 
     // The check mark is the only difference: FR-93 is task T-08-1's, and this task must not
     // have grown a second way of showing the same thing.
-    assert_eq!(on.items()[2].label, off.items()[2].label);
+    assert_eq!(on.items()[3].label, off.items()[3].label);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -5105,6 +5110,8 @@ fn applying_a_configuration_publishes_its_language_into_the_running_process() {
         labels,
         [
             "Anhalten",
+            // T-128-5: «Раскладки…» stands in English till the wave of translation.
+            "Layouts…",
             "Einstellungen…",
             "Beim Anmelden starten",
             // Task Т-32-4: the permanent entry of FR-91's addition follows the locale like
@@ -6121,7 +6128,28 @@ fn print_the_menu_of_the_icon() {
     std::fs::create_dir_all(folder).expect("the folder of the pictures");
     let _strings = product_strings(Language::Ru);
 
-    for language in [Language::Ru, Language::He] {
+    // C3 of stage E128: the widest menu of every language beside Russian and Hebrew.
+    let widest = Language::shipped()
+        .max_by(|a, b| {
+            let width = |language: Language| {
+                let direction = if language.is_rtl() {
+                    Direction::RightToLeft
+                } else {
+                    Direction::LeftToRight
+                };
+                let text = Text::new(language.tag(), direction).expect("the text of the language");
+                let (_, window) = tray_menu::states(language)
+                    .into_iter()
+                    .next()
+                    .expect("the plain menu");
+                menu_width(&window, &text)
+            };
+            width(*a).total_cmp(&width(*b))
+        })
+        .expect("a language");
+    println!("the widest menu: {}", widest.tag());
+
+    for language in [Language::Ru, widest, Language::He] {
         let rtl = language.is_rtl();
         let direction = if rtl {
             Direction::RightToLeft
@@ -6135,7 +6163,7 @@ fn print_the_menu_of_the_icon() {
             let size = client_size(width, 200.0 + first.shortfall.h);
             let layout = lay_out(&window, size, 1.0, rtl, &text);
             for theme in [Theme::Light, Theme::Dark] {
-                for scale in [1.0_f32, 1.5] {
+                for scale in [1.0_f32, 1.25, 1.5] {
                     let look = Look {
                         theme,
                         rtl,
@@ -6740,46 +6768,105 @@ fn the_watch_of_the_flag_lives_exactly_while_the_check_box_is_on() {
     assert!(!tray.watches_the_list(), "and the subscription is gone");
 }
 
-/// **Task T-119-3, решение 208.88: with the flag on, a left click on the icon opens the list of
-/// layouts of Windows** — «как если бы нажали по стандартному значку rus/eng». The right click,
-/// the menu key and Shift+F10 (`WM_CONTEXTMENU`) keep the menu of FR-91; with the flag off the left
-/// click keeps it too (1.6.1).
+/// **Task T-119-3, решение 208.88: a left click on the icon opens the list of layouts of Windows**
+/// — «как если бы нажали по стандартному значку rus/eng». ⭐ **Task T-128-5, решение 208.262 (6):
+/// whatever the icon** — plain, flag or letters. The right click, the menu key and Shift+F10
+/// (`WM_CONTEXTMENU`) keep the menu of FR-91, and so do Enter and Space (`NIN_KEYSELECT`) — the
+/// one way to the menu from the keyboard.
+///
+/// Red before (on `df30cf3`): with the flag off the left click was the menu (1.6.1) — the plain
+/// icon's arm below fails there.
 #[test]
-fn a_click_on_the_flag_opens_the_list_and_the_right_click_the_menu() {
+fn a_click_on_the_icon_opens_the_list_whatever_the_icon_and_the_right_click_the_menu() {
     let _flag = flag_tests();
     let window = TestWindow::new();
     let product = ProductImage::open();
     let mut tray = Tray::install_at(window.handle, product.instance(), None)
         .expect("the tray must install: the icons are in the product binary's resources");
     let left = LPARAM(0x0400); // NIN_SELECT
+    let keys = LPARAM(0x0401); // NIN_KEYSELECT
     let right = LPARAM(WM_CONTEXTMENU as isize);
     let at = packed_point(100, 100);
 
-    let reaction = tray.handle_message(WM_APP + 2, at, left);
-    assert!(
-        matches!(reaction, Reaction::ShowMenu { .. }),
-        "flag off: the left click is the menu, as in 1.6.1 — not {reaction:?}"
-    );
+    for icon in [TrayIcon::Plain, TrayIcon::Flag, TrayIcon::Letters] {
+        let mut config = tray.config().clone();
+        config.general.tray_icon = icon;
+        tray.replace_config(config);
 
-    let mut on = tray.config().clone();
-    on.general.tray_icon = TrayIcon::Flag;
-    tray.replace_config(on);
+        let reaction = tray.handle_message(WM_APP + 2, at, left);
+        assert!(
+            matches!(reaction, Reaction::OpenList),
+            "{icon:?}: the left click opens the list of layouts — not {reaction:?}"
+        );
 
-    let reaction = tray.handle_message(WM_APP + 2, at, left);
-    assert!(
-        matches!(reaction, Reaction::OpenList),
-        "flag on: the left click opens the list of layouts — not {reaction:?}"
-    );
+        let reaction = tray.handle_message(WM_APP + 2, at, right);
+        assert!(
+            matches!(reaction, Reaction::ShowMenu { .. }),
+            "{icon:?}: the right click is the menu — not {reaction:?}"
+        );
 
-    let reaction = tray.handle_message(WM_APP + 2, at, right);
-    assert!(
-        matches!(reaction, Reaction::ShowMenu { .. }),
-        "flag on: the right click is the menu — not {reaction:?}"
-    );
+        let reaction = tray.handle_message(WM_APP + 2, at, keys);
+        assert!(
+            matches!(
+                reaction,
+                Reaction::ShowMenu {
+                    from_the_keyboard: true,
+                    ..
+                }
+            ),
+            "{icon:?}: Enter and Space are the menu — not {reaction:?}"
+        );
+    }
 
     let mut off = tray.config().clone();
     off.general.tray_icon = TrayIcon::Plain;
     tray.replace_config(off);
+}
+
+/// **Task T-128-5 — a list opened with the plain icon holds the subscription to the list closing
+/// for its own time, and gives it back with the session.** At rest the plain icon holds nothing
+/// (the program of 1.9.0 with the flag off); a session of a list takes the subscription and tells
+/// the watcher a list is asked for; its end — however it ends — gives both back. With the flag the
+/// subscription is the flag's and stays.
+#[cfg(feature = "testing")]
+#[test]
+fn a_list_of_the_plain_icon_holds_the_subscription_for_its_own_time() {
+    let _flag = flag_tests();
+    let window = TestWindow::new();
+    let home = TestDir::new("e128-list-session");
+    let _ui = attach_ui(&window, &home);
+
+    assert!(!live(Tray::watches_the_list), "plain at rest: nothing held");
+    assert!(!lang_switcher::flags::list_asked());
+
+    live_mut(tray::testing::begin_list_session);
+    assert!(live(Tray::list_is_in_session), "the session is open");
+    assert!(live(Tray::watches_the_list), "with the subscription");
+    assert!(lang_switcher::flags::list_asked(), "and the watcher told");
+
+    live_mut(Tray::end_list_session);
+    assert!(!live(Tray::list_is_in_session));
+    assert!(
+        !live(Tray::watches_the_list),
+        "the subscription went with it"
+    );
+    assert!(!lang_switcher::flags::list_asked(), "and the watcher told");
+
+    // With the flag the subscription is the flag's: the end of a session leaves it.
+    let mut flag = live(|tray| tray.config().clone());
+    flag.general.tray_icon = TrayIcon::Flag;
+    live_mut(|tray| tray.replace_config(flag));
+    live_mut(tray::testing::begin_list_session);
+    live_mut(Tray::end_list_session);
+    assert!(
+        live(Tray::watches_the_list),
+        "the flag's subscription stays"
+    );
+
+    let mut plain = live(|tray| tray.config().clone());
+    plain.general.tray_icon = TrayIcon::Plain;
+    live_mut(|tray| tray.replace_config(plain));
+    assert!(!live(Tray::watches_the_list));
 }
 
 /// **FR-82 since 1.8.0 — task T-119-14, решение 208.148: a second start asks the running copy to

@@ -1758,6 +1758,15 @@ pub const IDS_HINT_OPEN: u16 = 3277;
 /// значки, отображаемые в панели задач»; [`IDS_HINT_TEXT`] holds Windows 11's.
 pub const IDS_HINT_TEXT_10: u16 = 3340;
 
+// ⭐ Stage E128 — the tray icon «Обычный | Флаг | Буквы», the hint with «Как скрыть РУС/ENG» and the
+// entry «Раскладки…» (решения 208.262 (5), (6), 208.263 (4)–(7)): 3440…3453, a block of its own away
+// from the stages of 2.0.0 that number on from 3386. The texts of section 2 of the TZ, accepted by the
+// owner (208.264 (1)); in the 64 languages in English until the wave of the controller (the record of
+// `tests\support\excused.rs`).
+/// «Раскладки…» — the entry of the menu of FR-91 under «Приостановить» that opens the list of
+/// layouts, the list a click on the icon opens (T-128-5).
+pub const IDS_MENU_LAYOUTS: u16 = 3453;
+
 // The second hotkey, «Переключить раскладку» — решение 208.228, 3360…3377 (3342…3359 are the
 // block of the window of the fixes of 1.8.0). The twelve of the mock-up (В-5), the four of the
 // warning about a single `Ctrl` (В-4) and the two sides of `Ctrl`.

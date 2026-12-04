@@ -315,6 +315,7 @@ BEGIN
     IDS_HINT_TEXT           "Żeby flaga była zawsze widoczna na pasku zadań, włącz Lang Switcher w Ustawieniach: Personalizacja → Pasek zadań → rozwiń „Inne ikony zasobnika systemowego”. Na razie jest pod strzałką ^."
     IDS_HINT_TEXT_10        "Żeby flaga była zawsze widoczna na pasku zadań, włącz Lang Switcher w Ustawieniach: Personalizacja → Pasek zadań → „Wybierz ikony wyświetlane na pasku zadań”. Na razie jest pod strzałką ^."
     IDS_HINT_OPEN           "Otwórz Ustawienia systemu Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Co nowego w {0}…"
     IDS_UPDATES_SWITCH      "Informuj o aktualizacjach programu"
     IDS_NEWS_OFF_IN_FILE    "Wiadomości od autora są wyłączone w pliku ustawień"

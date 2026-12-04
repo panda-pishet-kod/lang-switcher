@@ -307,6 +307,7 @@ BEGIN
     IDS_HINT_TEXT           "Kia kitea tonutia te haki i te pae mahi, whakakāngia a Lang Switcher i ngā Tautuhinga: Whakawhaiaro → Pae mahi → whakawhānuitia “Ētahi atu tohu pae pūnaha”. I tēnei wā kei raro ia i te pere ^."
     IDS_HINT_TEXT_10        "Kia kitea tonutia te haki i te pae mahi, whakakāngia a Lang Switcher i ngā Tautuhinga: Whakawhaiaro → Pae mahi → “Kōwhiria ngā tohu e kitea ana i te pae mahi”. I tēnei wā kei raro ia i te pere ^."
     IDS_HINT_OPEN           "Huakina ngā Tautuhinga Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "He aha ngā mea hou i {0}…"
     IDS_UPDATES_SWITCH      "Whakamōhio mai mō ngā whakahou o te hōtaka"
     IDS_NEWS_OFF_IN_FILE    "Kua whakawetohia ngā pānui a te kaituhi i te kōnae tautuhinga"

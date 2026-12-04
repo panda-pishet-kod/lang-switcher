@@ -309,6 +309,7 @@ BEGIN
     IDS_HINT_TEXT           "To keep the flag in sight on the taskbar, turn Lang Switcher on in Settings: Personalization → Taskbar → expand “Other system tray icons”. For now it is under the arrow ^."
     IDS_HINT_TEXT_10        "To keep the flag in sight on the taskbar, turn Lang Switcher on in Settings: Personalization → Taskbar → “Select which icons appear on the taskbar”. For now it is under the arrow ^."
     IDS_HINT_OPEN           "Open Windows Settings"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "What’s new in {0}…"
     IDS_UPDATES_SWITCH      "Tell me about program updates"
     IDS_NEWS_OFF_IN_FILE    "News from the author is off in the settings file"

@@ -314,6 +314,7 @@ BEGIN
     IDS_HINT_TEXT           "Et lipp oleks tegumiribal alati näha, lülitage Lang Switcher sisse sätetes: Isikupärastamine → Tegumiriba → laiendage „Muud süsteemisalve ikoonid“. Praegu on see noole ^ all."
     IDS_HINT_TEXT_10        "Et lipp oleks tegumiribal alati näha, lülitage Lang Switcher sisse sätetes: Isikupärastamine → Tegumiriba → „Valige, millised ikoonid tegumiribal kuvatakse“. Praegu on see noole ^ all."
     IDS_HINT_OPEN           "Ava Windowsi sätted"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Mis on uut versioonis {0}…"
     IDS_UPDATES_SWITCH      "Teavita programmi värskendustest"
     IDS_NEWS_OFF_IN_FILE    "Autori uudised on sätete failis välja lülitatud"

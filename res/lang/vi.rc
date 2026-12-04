@@ -307,6 +307,7 @@ BEGIN
     IDS_HINT_TEXT           "Để cờ luôn hiện trên thanh tác vụ, hãy bật Lang Switcher trong Cài đặt: Cá nhân hóa → Thanh tác vụ → mở rộng “Biểu tượng khay hệ thống khác”. Hiện tại nó nằm dưới mũi tên ^."
     IDS_HINT_TEXT_10        "Để cờ luôn hiện trên thanh tác vụ, hãy bật Lang Switcher trong Cài đặt: Cá nhân hóa → Thanh tác vụ → “Chọn các biểu tượng sẽ xuất hiện trên thanh tác vụ”. Hiện tại nó nằm dưới mũi tên ^."
     IDS_HINT_OPEN           "Mở Cài đặt Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Có gì mới trong {0}…"
     IDS_UPDATES_SWITCH      "Thông báo khi có bản cập nhật"
     IDS_NEWS_OFF_IN_FILE    "Tin tức của tác giả đã tắt trong tệp cài đặt"

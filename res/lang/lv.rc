@@ -307,6 +307,7 @@ BEGIN
     IDS_HINT_TEXT           "Lai karodziņš vienmēr būtu redzams uzdevumjoslā, ieslēdziet Lang Switcher iestatījumos: Personalizēšana → Uzdevumjosla → izvērsiet «Citas sistēmas teknes ikonas». Pagaidām tas ir zem bultiņas ^."
     IDS_HINT_TEXT_10        "Lai karodziņš vienmēr būtu redzams uzdevumjoslā, ieslēdziet Lang Switcher iestatījumos: Personalizēšana → Uzdevumjosla → «Izvēlieties, kuras ikonas rādīt uzdevumjoslā». Pagaidām tas ir zem bultiņas ^."
     IDS_HINT_OPEN           "Atvērt Windows iestatījumus"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Jaunumi versijā {0}…"
     IDS_UPDATES_SWITCH      "Ziņot par programmas atjauninājumiem"
     IDS_NEWS_OFF_IN_FILE    "Autora jaunumi ir izslēgti iestatījumu failā"

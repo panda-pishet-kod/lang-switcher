@@ -313,6 +313,7 @@ BEGIN
     IDS_HINT_TEXT           "Jotta lippu näkyisi aina tehtäväpalkissa, ota Lang Switcher käyttöön Asetuksissa: Mukauttaminen → Tehtäväpalkki → laajenna ”Muut ilmaisinalueen kuvakkeet”. Toistaiseksi se on nuolen ^ alla."
     IDS_HINT_TEXT_10        "Jotta lippu näkyisi aina tehtäväpalkissa, ota Lang Switcher käyttöön Asetuksissa: Mukauttaminen → Tehtäväpalkki → ”Valitse, mitkä kuvakkeet näkyvät tehtäväpalkissa”. Toistaiseksi se on nuolen ^ alla."
     IDS_HINT_OPEN           "Avaa Windowsin asetukset"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Uutta versiossa {0}…"
     IDS_UPDATES_SWITCH      "Kerro ohjelman päivityksistä"
     IDS_NEWS_OFF_IN_FILE    "Tekijän uutiset on poistettu käytöstä asetustiedostossa"

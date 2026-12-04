@@ -311,6 +311,7 @@ BEGIN
     IDS_HINT_TEXT           "Aby byla vlajka na hlavním panelu vždy vidět, zapněte Lang Switcher v Nastavení: Přizpůsobení → Hlavní panel → rozbalte „Ostatní ikony v oznamovací oblasti“. Zatím je pod šipkou ^."
     IDS_HINT_TEXT_10        "Aby byla vlajka na hlavním panelu vždy vidět, zapněte Lang Switcher v Nastavení: Přizpůsobení → Hlavní panel → „Vyberte ikony zobrazené na hlavním panelu“. Zatím je pod šipkou ^."
     IDS_HINT_OPEN           "Otevřít Nastavení Windows"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Novinky ve verzi {0}…"
     IDS_UPDATES_SWITCH      "Informovat o aktualizacích programu"
     IDS_NEWS_OFF_IN_FILE    "Novinky od autora jsou vypnuté v souboru nastavení"

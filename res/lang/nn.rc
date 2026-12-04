@@ -313,6 +313,7 @@ BEGIN
     IDS_HINT_TEXT           "Viss du vil at flagget alltid skal synast på oppgåvelinja, slår du på Lang Switcher i Innstillingar: Tilpassing → Oppgåvelinje → utvid «Andre ikon i systemstatusfeltet». Førebels ligg det under pila ^."
     IDS_HINT_TEXT_10        "Viss du vil at flagget alltid skal synast på oppgåvelinja, slår du på Lang Switcher i Innstillingar: Tilpassing → Oppgåvelinje → «Vel kva for ikon som skal visast på oppgåvelinja». Førebels ligg det under pila ^."
     IDS_HINT_OPEN           "Opne Windows-innstillingar"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Nytt i {0}…"
     IDS_UPDATES_SWITCH      "Sei frå om oppdateringar av programmet"
     IDS_NEWS_OFF_IN_FILE    "Nyheiter frå forfattaren er slått av i innstillingsfila"

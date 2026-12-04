@@ -1041,8 +1041,9 @@ fn the_gift_of_the_list_waits_for_the_window_and_is_given_once() {
         !body[..now].contains("crate::switch::to("),
         "no switch while waiting"
     );
+    // T-128-5: every end of a session goes through `Tray::end_list_session`.
     let ended = tail
-        .find("tray.list_session = None")
+        .find("Tray::end_list_session")
         .expect("the look «now» ends the session");
 
     assert!(ended < switch - now, "the session ends before the gift");
@@ -1138,13 +1139,14 @@ fn the_cursor_waits_for_the_list_and_is_put_once() {
         );
     }
 
-    // The wiring of `list_cursor_tick`: the row only on the look «row», the flag gone off ends the
-    // looks before anything is looked at.
+    // The wiring of `list_cursor_tick`: the row only on the look «row», the session of the list gone
+    // (T-128-5: whatever the icon — the flag no longer says it) ends the looks before anything is
+    // looked at.
     let flags_rs = source("flags.rs");
     let tick = body_of(&flags_rs, "list_cursor_tick");
     let off = tick
-        .find("if !is_on()")
-        .expect("the flag off ends the looks");
+        .find("if !list_asked()")
+        .expect("the session of the list gone ends the looks");
     let row = tick.find("CursorStep::Row =>").expect("the look «row»");
     let wait = tick.find("CursorStep::Wait").expect("the look «wait»");
 

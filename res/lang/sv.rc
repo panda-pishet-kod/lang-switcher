@@ -307,6 +307,7 @@ BEGIN
     IDS_HINT_TEXT           "För att flaggan alltid ska synas i aktivitetsfältet, slå på Lang Switcher i Inställningar: Anpassning → Aktivitetsfältet → expandera ”Andra ikoner i systemfältet”. Just nu ligger den under pilen ^."
     IDS_HINT_TEXT_10        "För att flaggan alltid ska synas i aktivitetsfältet, slå på Lang Switcher i Inställningar: Anpassning → Aktivitetsfältet → ”Välj vilka ikoner som ska visas i aktivitetsfältet”. Just nu ligger den under pilen ^."
     IDS_HINT_OPEN           "Öppna Windows-inställningar"
+    IDS_MENU_LAYOUTS        "Layouts…"
     IDS_MENU_WHATSNEW       "Nytt i {0}…"
     IDS_UPDATES_SWITCH      "Berätta om uppdateringar av programmet"
     IDS_NEWS_OFF_IN_FILE    "Nyheter från författaren är avstängda i inställningsfilen"

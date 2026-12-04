@@ -254,15 +254,20 @@ pub const CMD_AUTHOR: u32 = 0x1009;
 /// п. 5, 208.94 п. 5). Present for a week after **any** update.
 pub const CMD_WHATSNEW: u32 = 0x100A;
 
-/// Number of entries FR-91 puts in the menu when nothing temporary is due: **six** commands and
+/// Command identifier of `Раскладки…` — task T-128-5, решение 208.263 (7): the list of layouts a
+/// left click on the icon opens, from the menu. It stands right under the rule below «Приостановить».
+pub const CMD_LAYOUTS: u32 = 0x100B;
+
+/// Number of entries FR-91 puts in the menu when nothing temporary is due: **seven** commands and
 /// two separators.
 ///
 /// Spelled out because it is the number a reader is most likely to get wrong. ⚠ **Seven until
 /// task Т-32-4**: FR-91's addition puts the permanent entry «Написать автору…» above «О
 /// программе», and the two temporary entries of FR-101 stand above the first rule *only while
 /// there is a reason for them* — so this is the count of the menu at rest, and
-/// [`Menu::build`] answers a longer one when the feed has something to say.
-pub const MENU_ENTRY_COUNT: i32 = 8;
+/// [`Menu::build`] answers a longer one when the feed has something to say. ⚠ **Eight until task
+/// T-128-5**, which put «Раскладки…» under the first rule.
+pub const MENU_ENTRY_COUNT: i32 = 9;
 
 // ---------------------------------------------------------------------------------------
 // Private constants
@@ -801,11 +806,45 @@ impl Tray {
             self.flag_published = on;
         }
 
+        // Task T-128-5: a list the program opened with the plain icon holds the subscription for its
+        // own time — a change of the settings meanwhile does not take it from under the session.
         if !on {
-            self.list_watch = None;
+            if self.list_session.is_none() {
+                self.list_watch = None;
+            }
         } else if self.list_watch.is_none() {
             self.list_watch = crate::flags::ListWatch::start();
         }
+    }
+
+    /// A list of layouts the program opens — task T-119-3, and since task T-128-5 whatever the icon:
+    /// the session is remembered, the watcher is told a list is asked for (`flags::set_list_asked`),
+    /// and the subscription to the list closing is taken if the icon does not hold it already (the
+    /// plain icon holds nothing at rest). [`Tray::end_list_session`] gives all three back.
+    fn begin_list_session(&mut self, session: ListSession) {
+        self.list_session = Some(session);
+        crate::flags::set_list_asked(true);
+
+        if self.list_watch.is_none() {
+            self.list_watch = crate::flags::ListWatch::start();
+        }
+    }
+
+    /// The end of a list the program opened, every way it ends: the session goes, the watcher is
+    /// told, and a subscription taken for the session alone goes with it — with the plain icon the
+    /// program is again what it is at rest (T-128-5).
+    pub fn end_list_session(&mut self) {
+        self.list_session = None;
+        crate::flags::set_list_asked(false);
+
+        if !self.flag_on() {
+            self.list_watch = None;
+        }
+    }
+
+    /// Whether a list of layouts the program opened is still in its session — for `tests\tray.rs`.
+    pub fn list_is_in_session(&self) -> bool {
+        self.list_session.is_some()
     }
 
     /// Whether the subscription to the list of layouts is held — for `tests\tray.rs`.
@@ -1148,11 +1187,12 @@ impl Tray {
             // whose point it is at all is settled a moment later, in [`show_menu`].
             //
             // ⭐ **Task T-119-3, решение 208.88: the flag answers a left click as РУС/ENG does** —
-            // with the list of layouts of Windows. Only the mouse's `NIN_SELECT` and only while the
-            // icon is the flag; Enter and Space (`NIN_KEYSELECT`), the right click, the menu key and
-            // Shift+F10 keep the menu, and so does the left click with the flag off (1.6.1).
-            NIN_SELECT if self.flag_on() => Reaction::OpenList,
-            notification @ (WM_CONTEXTMENU | NIN_SELECT | NIN_KEYSELECT) => {
+            // with the list of layouts of Windows. ⭐ **Task T-128-5, решение 208.262 (6): whatever
+            // the icon** — the plain icon, the flag and the letters alike. Only the mouse's
+            // `NIN_SELECT`; Enter and Space (`NIN_KEYSELECT`), the right click, the menu key and
+            // Shift+F10 keep the menu — else the menu could not be opened from the keyboard.
+            NIN_SELECT => Reaction::OpenList,
+            notification @ (WM_CONTEXTMENU | NIN_KEYSELECT) => {
                 let (x, y) = menu_point((
                     coordinate(low_word(wparam.0)),
                     coordinate(high_word(wparam.0)),
@@ -1167,8 +1207,8 @@ impl Tray {
 
             // A double click opens the settings dialog of FR-92, which is the convention every
             // resident program on this system follows. With the mouse this arm is not usually
-            // reached — the first click of the pair has already opened the menu and the second
-            // is consumed by the menu's own modal loop — so «Настройки…» in the menu stays the
+            // reached — the first click of the pair has already opened the list of layouts (the
+            // menu until T-128-5) and the second goes to it — so «Настройки…» in the menu stays the
             // documented way in, and this is the shortcut for whoever expects it to work.
             WM_LBUTTONDBLCLK => Reaction::ShowSettings,
 
@@ -1382,8 +1422,12 @@ impl Tray {
         }
         self.finished = true;
 
-        // Task T-119-4: the flag's subscription and switch leave with the tray.
+        // Task T-119-4: the flag's subscription and switch leave with the tray — and a session of a
+        // list with them (T-128-5).
         self.list_watch = None;
+        if self.list_session.take().is_some() {
+            crate::flags::set_list_asked(false);
+        }
         if self.flag_published {
             crate::flags::set_on(false);
             self.flag_published = false;
@@ -2464,19 +2508,25 @@ fn arm_list_timer(hwnd: HWND, which: usize) {
 /// once it is up (решение 208.204); Windows 11 — UI Automation `Invoke` on the watcher thread. The
 /// session remembers the window the person typed in and the layout the flag showed; whether the list
 /// opened at all is looked at once, 1.5 s after the press.
+///
+/// ⭐ **Task T-128-5 (решение 208.262 (6)): whatever the icon**, and from the entry «Раскладки…» of
+/// the menu too. With the plain icon nothing of the flag is held at rest, so the session takes the
+/// subscription to the list closing for its own time ([`Tray::begin_list_session`]) and the layout
+/// «before» is read of the person's window itself.
 fn open_list() {
     let Some(hwnd) = with_tray(|tray| {
-        if !tray.flag_on() {
-            return None;
-        }
-
         if crate::flags::own_list_is_open() {
             return None;
         }
 
-        tray.list_session = Some(ListSession {
-            target: person_window_in_front().unwrap_or(tray.last_person),
-            before: tray.flag_layout().unwrap_or_default(),
+        let target = person_window_in_front().unwrap_or(tray.last_person);
+        let before = tray
+            .flag_layout()
+            .unwrap_or_else(|| layout_of_window(target));
+
+        tray.begin_list_session(ListSession {
+            target,
+            before,
             chosen: LayoutId::default(),
             own: false,
             gift_left: crate::flags::GIFT_RETRIES,
@@ -2533,7 +2583,7 @@ fn list_missing() {
     let shown = icon_rect(hwnd).is_some_and(|icon| crate::flags::show_own_list(icon, before));
 
     if !shown {
-        with_tray(|tray| tray.list_session = None);
+        with_tray(Tray::end_list_session);
     }
 }
 
@@ -2583,11 +2633,11 @@ pub(crate) fn own_list_ended(end: crate::flags::OwnListEnd) {
             arm_list_timer(hwnd, 2);
         }
         crate::flags::OwnListEnd::Escaped => {
-            with_tray(|tray| tray.list_session = None);
+            with_tray(Tray::end_list_session);
             give_back();
         }
         crate::flags::OwnListEnd::Away => {
-            with_tray(|tray| tray.list_session = None);
+            with_tray(Tray::end_list_session);
         }
     }
 }
@@ -2626,6 +2676,28 @@ fn shell_layout() -> LayoutId {
 
     // SAFETY: a live window handle by value; no process id asked for.
     let thread = unsafe { GetWindowThreadProcessId(taskbar, None) };
+
+    if thread == 0 {
+        return LayoutId::default();
+    }
+
+    // SAFETY: reads the layout of a thread by its identifier.
+    LayoutId::from_raw(unsafe { GetKeyboardLayout(thread) }.0 as usize)
+}
+
+/// The layout of the thread of a window by its handle as a value — the layout «before» of a list
+/// opened with the plain icon, which shows no layout (T-128-5); 0 for none or a stale window, which
+/// [`crate::flags::layout_to_give`] reads as «not known».
+fn layout_of_window(window: usize) -> LayoutId {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+
+    if window == 0 {
+        return LayoutId::default();
+    }
+
+    // SAFETY: a window handle by value — a stale one answers 0; no process id asked for.
+    let thread = unsafe { GetWindowThreadProcessId(HWND(window as *mut core::ffi::c_void), None) };
 
     if thread == 0 {
         return LayoutId::default();
@@ -2705,14 +2777,14 @@ fn list_timer(timer: usize) {
                 crate::diag::OsCode::NONE,
             );
 
-            with_tray(|tray| tray.list_session = None);
+            with_tray(Tray::end_list_session);
             refresh_flag();
             return;
         }
         crate::flags::GiftStep::Now => {}
     }
 
-    with_tray(|tray| tray.list_session = None);
+    with_tray(Tray::end_list_session);
 
     let give = if session.own {
         crate::flags::own_layout_to_give(session.chosen, reading.layout, reading.blind)
@@ -2953,6 +3025,15 @@ impl Menu {
 
         menu.append_command(CMD_TOGGLE, &first, false, toggle_available);
         menu.append_separator();
+        // Task T-128-5, решение 208.263 (7): the list of layouts, the one a click on the icon
+        // opens, right under the rule and above «Настройки…». Not a window of the program: no
+        // dialog takes it away.
+        menu.append_command(
+            CMD_LAYOUTS,
+            &settings::text_in(language, settings::IDS_MENU_LAYOUTS),
+            false,
+            true,
+        );
         menu.append_command(
             CMD_SETTINGS,
             &settings::text_in(language, settings::IDS_MENU_SETTINGS),
@@ -3427,6 +3508,9 @@ pub fn dispatch_command(hwnd: HWND, command: u32) {
         // the changes on the site.
         CMD_WHATSNEW => crate::corner::whats_new(),
 
+        // Task T-128-5: «Раскладки…» — the list a left click on the icon opens, by the same road.
+        CMD_LAYOUTS => open_list(),
+
         // The ordinary way out. Nothing is cleaned up here: asking `app` to come down leads
         // the UI thread out of its message loop and into the one cleanup path of FR-83,
         // `Tray::shut_down`, by way of `Attachment::drop`. The same route the FR-97 timeout
@@ -3805,6 +3889,18 @@ pub mod testing {
 
     pub(super) fn run_key_writer() -> Option<RunKeyWriter> {
         RUN_KEY.with(Cell::get)
+    }
+
+    /// Opens a session of a list on `tray` as a click does, without pressing anything of the shell —
+    /// for `tests\tray.rs` (T-128-5): what the session holds, not what Windows shows.
+    pub fn begin_list_session(tray: &mut super::Tray) {
+        tray.begin_list_session(super::ListSession {
+            target: 0,
+            before: super::LayoutId::default(),
+            chosen: super::LayoutId::default(),
+            own: false,
+            gift_left: crate::flags::GIFT_RETRIES,
+        });
     }
 }
 
