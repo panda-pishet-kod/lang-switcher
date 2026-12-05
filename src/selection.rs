@@ -2016,21 +2016,34 @@ pub const PRESS_REFUSED_NO_PLAN: &str = "press: refused, no plan";
 /// the clipboard refused. A press that replaced the signs went the road of a conversion — copy, paste,
 /// restore — and takes the names of [`PRESS_CONVERTED_RESTORED`] and its two neighbours.
 pub const PRESS_SYMBOLS_NONE: &str = "press: symbols, nothing replaced";
+/// A press of the fourth key (FR-106, stage E127) that changed nothing — no selection, no word, or the
+/// clipboard refused; a press that changed the case went the road of a conversion and takes the names of
+/// [`PRESS_CONVERTED_RESTORED`] and its two neighbours. Named at the merge of `release/2.0.0` into E125.
+pub const PRESS_CASE_NONE: &str = "press: case, nothing changed";
 
 /// The name of the line of one press: the outcome of [`run`] and what step 8 did with the
 /// snapshot, read off the two restore counters before and after the press.
 pub const fn press_name(outcome: Outcome, skips_moved: bool, failures_moved: bool) -> &'static str {
     match outcome {
-        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } if failures_moved => {
+        Outcome::Converted { .. }
+        | Outcome::SymbolsDone { replaced: true }
+        | Outcome::CaseDone { changed: true }
+            if failures_moved =>
+        {
             PRESS_CONVERTED_RESTORE_FAILED
         }
-        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } if skips_moved => {
+        Outcome::Converted { .. }
+        | Outcome::SymbolsDone { replaced: true }
+        | Outcome::CaseDone { changed: true }
+            if skips_moved =>
+        {
             PRESS_CONVERTED_RESTORE_SKIPPED
         }
-        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } => {
-            PRESS_CONVERTED_RESTORED
-        }
+        Outcome::Converted { .. }
+        | Outcome::SymbolsDone { replaced: true }
+        | Outcome::CaseDone { changed: true } => PRESS_CONVERTED_RESTORED,
         Outcome::SymbolsDone { replaced: false } => PRESS_SYMBOLS_NONE,
+        Outcome::CaseDone { changed: false } => PRESS_CASE_NONE,
         Outcome::NoSelection => PRESS_NO_SELECTION,
         Outcome::Refused(Refusal::Clipboard) => PRESS_REFUSED_CLIPBOARD,
         Outcome::Refused(Refusal::NoText) => PRESS_REFUSED_NO_TEXT,

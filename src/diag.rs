@@ -967,6 +967,8 @@ static OPERATIONS: &[(&str, Kind)] = &[
     (crate::selection::PRESS_REFUSED_NO_PLAN, Kind::Selection),
     (crate::selection::PRESS_SYMBOLS_NONE, Kind::Selection),
     (crate::selection::PASTE_READ_NOT_SEEN, Kind::Selection),
+    // The merge of `release/2.0.0` into E125: a press of the fourth key of E127 that changed nothing.
+    (crate::selection::PRESS_CASE_NONE, Kind::Selection),
 ];
 
 /// The vocabulary of the debug channel — **finding Н43, task T-41-11**.

@@ -759,6 +759,7 @@ fn every_new_name_is_a_row_of_the_vocabulary() {
         s::PRESS_REFUSED_NO_DIRECTION,
         s::PRESS_REFUSED_NO_PLAN,
         s::PRESS_SYMBOLS_NONE,
+        s::PRESS_CASE_NONE,
     ];
     for name in names {
         let operation = Operation::from_name(name);
