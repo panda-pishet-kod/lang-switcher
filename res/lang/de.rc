@@ -155,7 +155,7 @@ BEGIN
     IDS_CRASH_TEXT          "Lang Switcher wurde nicht auf dem üblichen Weg beendet. Passiert das wieder, schreiben Sie dem Autor: Der Brief enthält nur Uhrzeit, Fehlerstelle sowie Energiesparen und Reaktivieren — keine einzige Taste."
     IDS_CRASH_NOT_NOW       "Nicht jetzt"
     IDS_WIZARD_ATTACH_CRASH "Angaben zum Absturz"
-    IDS_WIZARD_ATTACH_CRASH_SUB "Uhrzeit und Stelle, Energiesparen und Reaktivieren, keine Taste"
+    IDS_WIZARD_ATTACH_CRASH_SUB "Zeit und Ort, Standby und Aufwachen, keine Taste"
     IDS_WIZARD_ATTACH_JOURNAL_DISK "Programmjournal"
     IDS_WIZARD_ATTACH_FOOT_DISK "Das Journal enthält auch frühere Starts: Wurde das Programm von selbst beendet, ist das im Journal zu sehen. Es enthält keine einzige Taste."
     IDS_LOG_ENABLED_SUB     "Nur Namen von Operationen, Fehlercodes und Uhrzeiten — keine Tasten, kein Text. Bis zu 512 KB, nicht älter als 7 Tage."

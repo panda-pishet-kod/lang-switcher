@@ -154,7 +154,7 @@ BEGIN
     IDS_WIZARD_ATTACH_CRASH_SUB "ħin u post, irqad u qawmien, l-ebda ċavetta"
     IDS_WIZARD_ATTACH_JOURNAL_DISK "Il-ġurnal tal-programm"
     IDS_WIZARD_ATTACH_FOOT_DISK "Il-ġurnal iżomm ukoll it-tħaddim ta' qabel: jekk il-programm ingħalaq waħdu, jidher fil-ġurnal. Ma fih l-ebda ċavetta."
-    IDS_LOG_ENABLED_SUB     "Biss ismijiet ta' operazzjonijiet, kodiċijiet ta' żball u ħinijiet — l-ebda ċavetta, l-ebda test. Sa 512 KB, mhux eqdem minn 7 ijiem."
+    IDS_LOG_ENABLED_SUB     "Biss operazzjonijiet, kodiċijiet ta' żball u ħinijiet — l-ebda ċavetta jew test. Sa 512 KB, 7 ijiem."
     IDS_BLACKBOX_NOTE       "Id-dettalji tal-ħsarat (sa 4 KB) jinżammu dejjem."
     IDS_SECTION_LAYOUTS_SUB "Bejn liema tqassimiet jiġi kkoreġut it-test"
     IDS_SECTION_EXCLUSIONS_SUB "Programmi li fihom Lang Switcher ma jindaħalx"
