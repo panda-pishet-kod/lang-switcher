@@ -66,6 +66,8 @@ fn full_facts() -> Facts {
         settings: "Pause · 0x0409 → 0x0419 · auto".to_owned(),
         journal: "journal started\njournal written".to_owned(),
         journal_entries: 2,
+        crash: String::new(),
+        journal_on_disk: false,
     }
 }
 
@@ -342,6 +344,7 @@ fn each_box_of_the_attachment_step_answers_for_its_own_line() {
                 layouts: false,
                 settings: false,
                 journal: false,
+                crash: false,
             },
             ..full_draft()
         },

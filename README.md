@@ -258,6 +258,21 @@ the details, and how to report a vulnerability, are in [SECURITY.md](SECURITY.md
 Your keystrokes are **never** written to disk — not to the log, not to the settings, not to
 temporary files. In a password field the program keeps no record of your keys at all.
 
+**Crash details — always.** Since 2.0.0 the program keeps one small file, `%APPDATA%\Lang_Switcher\blackbox.txt`
+(at most 4 KB, rewritten in place, never grows): when it started, its last sign of life (every 10 minutes), the
+last sleep, hibernation and wake-up, the keyboard hook put back, and — if it crashed — where: the place in its own
+source and the thread, or the error code and offset. That is how the next start knows the previous run ended
+unexpectedly (closed by somebody, out of memory, lost after hibernation) and offers to tell the author; a restart
+or shutdown of Windows is not a failure. No key, character, window or program name is in it.
+
+**The full journal — only if you switch it on** («Keep a journal» in the settings; off by default, and then its
+files do not exist). It writes program events to `%APPDATA%\Lang_Switcher\diag.log` (and `diag.old.log`): start
+and exit, the end of the previous run, the place of a crash, sleep and wake, locking the session, the hook put back,
+one line per conversion of a selection with milliseconds. Never a key, a character, a window or program name. A
+failure in a loop cannot flood it: repeats fold into one line, an operation writes at most one line a second after
+the first twenty, and a storm of more than 200 lines a minute stops writing until a minute of quiet. Two files of
+256 KB — never more than 512 KB; entries older than 7 days delete themselves. An ordinary day is about 7 KB.
+
 **Why the program asks Windows for `uiAccess`.** Windows does not let an ordinary program see the
 keys typed into the window of a program run as administrator, or type into it. The `uiAccess` flag
 of the program's manifest lifts that wall for the keyboard hook and for the keys the program types,

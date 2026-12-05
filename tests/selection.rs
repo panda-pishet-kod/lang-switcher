@@ -2215,6 +2215,8 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         // T-07-1.
         ("selection::listen", 1),
         ("selection::handle_clipboard_message", 1),
+        // ⭐ Stage E125, решение 208.278: the clipboard asks the UI window for the text step 6 promised.
+        ("selection::handle_render_message", 1),
         // T-07-2: FR-65 published to the thread that branches.
         ("selection::publish(", 1),
         // T-07-2: the branch of FR-60, and the message that carries the other half back.
@@ -2251,12 +2253,13 @@ fn the_wiring_in_app_is_the_registration_the_messages_and_the_branch() {
         );
     }
 
-    // And nothing else of module `selection` reaches `app.rs`: eighteen lines (ten before stage
-    // E124, thirteen before stage E127, sixteen before its own fields), all named above.
+    // And nothing else of module `selection` reaches `app.rs`: nineteen lines (ten before stage
+    // E124, thirteen before stage E127, sixteen before its own fields, eighteen before решение
+    // 208.278), all named above.
     let everything = code_lines_with(&source, "selection::");
     assert_eq!(
         everything.len(),
-        18,
+        19,
         "nothing else of module selection reaches app.rs: {everything:?}"
     );
 }
@@ -5275,7 +5278,7 @@ struct NotTheText {
 ///
 /// **This table is the canon, and it is changed by name.** A new copy is a new row with the code
 /// that zeroes it; a copy that stops being made is a row taken out.
-const TEXT_COPIES: [TextCopy; 14] = [
+const TEXT_COPIES: [TextCopy; 15] = [
     TextCopy {
         name: "the block step 1 keeps of each format on the user's clipboard",
         function: "pub fn snapshot(owner: HWND)",
@@ -5325,10 +5328,17 @@ const TEXT_COPIES: [TextCopy; 14] = [
         released: Release::DroppedBy("Recoded"),
     },
     TextCopy {
-        name: "the block step 6 encodes for the clipboard",
+        name: "the block a button that copies encodes for the clipboard (step 6 before E125)",
         function: "pub fn write_unicode_text(",
         made_by: "encode_utf16(text)",
         released: Release::ZeroedHere("buffer::zero_slice(&mut bytes)"),
+    },
+    // ⭐ Stage E125, решение 208.278: step 6 promises the text and keeps it until the read asks.
+    TextCopy {
+        name: "the block step 6 promises the clipboard and keeps until the read asks for it",
+        function: "pub fn promise_unicode_text(",
+        made_by: "encode_utf16(text)",
+        released: Release::DroppedBy("Promise"),
     },
     // ⭐ FR-105, stage E124: the selection with its signs, written by step 6 of the third key.
     TextCopy {

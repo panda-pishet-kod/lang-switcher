@@ -121,6 +121,13 @@ use windows::core::{Error as WinError, HRESULT, w};
 
 use crate::CONFIG_DIR_NAME;
 
+/// The black box — stage E125, kept always (`src\diag\blackbox.rs`, решение 208.265 (1)).
+pub mod blackbox;
+/// The full journal on the disk — stage E125, on request (`src\diag\disk.rs`).
+pub mod disk;
+/// The guard of the full journal against a loop — stage E125 (`src\diag\limit.rs`).
+pub mod limit;
+
 // ---------------------------------------------------------------------------------------
 // Size of the journal
 // ---------------------------------------------------------------------------------------
@@ -272,6 +279,9 @@ pub enum Kind {
     Unlisted = 7,
     /// The selection path and the clipboard — FR-60 to FR-65.
     Selection = 8,
+    /// The life of the machine around the program — sleep, hibernation, waking, the lock of the
+    /// session. Stage E125, task T-125-4.
+    System = 9,
 }
 
 impl Kind {
@@ -291,9 +301,30 @@ impl Kind {
             Self::Channel => "channel",
             Self::Unlisted => "unlisted",
             Self::Selection => "selection",
+            Self::System => "system",
         }
     }
 }
+
+/// Stage E125, task T-125-4: `WM_POWERBROADCAST` / `PBT_APMSUSPEND` — the machine goes to sleep or
+/// hibernates.
+pub const POWER_SUSPEND: &str = "power suspend";
+/// `PBT_APMRESUMEAUTOMATIC` — the machine came back.
+pub const POWER_RESUME_AUTOMATIC: &str = "power resume (automatic)";
+/// `PBT_APMRESUMESUSPEND` — the machine came back by a person's hand.
+pub const POWER_RESUME_BY_USER: &str = "power resume (by the user)";
+/// `WM_WTSSESSION_CHANGE` / `WTS_SESSION_LOCK`.
+pub const SESSION_LOCKED: &str = "session locked";
+/// `WM_WTSSESSION_CHANGE` / `WTS_SESSION_UNLOCK`.
+pub const SESSION_UNLOCKED: &str = "session unlocked";
+/// The watchdog put the hook back after `EVENT_SYSTEM_DESKTOPSWITCH`.
+pub const HOOK_REINSTALLED_DESKTOP_SWITCH: &str = "hook reinstalled: desktop switch";
+/// The watchdog put the hook back after a change of the session.
+pub const HOOK_REINSTALLED_SESSION_CHANGE: &str = "hook reinstalled: session change";
+/// The watchdog put the hook back after the machine woke.
+pub const HOOK_REINSTALLED_POWER_RESUME: &str = "hook reinstalled: power resume";
+/// The routine tick of the watchdog found the hook gone and put it back.
+pub const HOOK_REINSTALLED_WAS_GONE: &str = "hook reinstalled: it was gone";
 
 /// The closed vocabulary of the journal.
 ///
@@ -905,6 +936,46 @@ static OPERATIONS: &[(&str, Kind)] = &[
     // `inject::on_case_key`. A fact and no value — not the word, not the window (SEC-01, SEC-07, §9);
     // appended at the end.
     ("case change refused (keystroke path)", Kind::Process),
+    // Stage E125, task T-125-4 — what the journal kept on the disk says about the life of the
+    // machine around the program, the watchdog putting the hook back for a reason other than its
+    // routine tick, and one line per press of the selection path. Names only (SEC-07).
+    (POWER_SUSPEND, Kind::System),
+    (POWER_RESUME_AUTOMATIC, Kind::System),
+    (POWER_RESUME_BY_USER, Kind::System),
+    (SESSION_LOCKED, Kind::System),
+    (SESSION_UNLOCKED, Kind::System),
+    (HOOK_REINSTALLED_DESKTOP_SWITCH, Kind::Hook),
+    (HOOK_REINSTALLED_SESSION_CHANGE, Kind::Hook),
+    (HOOK_REINSTALLED_POWER_RESUME, Kind::Hook),
+    (HOOK_REINSTALLED_WAS_GONE, Kind::Hook),
+    (crate::selection::PRESS_CONVERTED_RESTORED, Kind::Selection),
+    (
+        crate::selection::PRESS_CONVERTED_RESTORE_SKIPPED,
+        Kind::Selection,
+    ),
+    (
+        crate::selection::PRESS_CONVERTED_RESTORE_FAILED,
+        Kind::Selection,
+    ),
+    (crate::selection::PRESS_NO_SELECTION, Kind::Selection),
+    (crate::selection::PRESS_REFUSED_CLIPBOARD, Kind::Selection),
+    (crate::selection::PRESS_REFUSED_NO_TEXT, Kind::Selection),
+    (
+        crate::selection::PRESS_REFUSED_NO_DIRECTION,
+        Kind::Selection,
+    ),
+    (crate::selection::PRESS_REFUSED_NO_PLAN, Kind::Selection),
+    (crate::selection::PRESS_SYMBOLS_NONE, Kind::Selection),
+    (crate::selection::PASTE_READ_NOT_SEEN, Kind::Selection),
+    // The merge of `release/2.0.0` into E125: a press of the fourth key of E127 that changed nothing.
+    (crate::selection::PRESS_CASE_NONE, Kind::Selection),
+    // Stage E125, решение 208.278: step 8 heard the paste read the promised text (with the
+    // milliseconds from step 6), or another process asked for it first. Names only (SEC-07).
+    (crate::selection::PASTE_READ_SIGNALLED, Kind::Selection),
+    (crate::selection::PASTE_READ_ELSEWHERE, Kind::Selection),
+    // Решение 208.281: a request for the promised text by a process the paste did not go to,
+    // refused. A name only — neither the process nor the text (SEC-07).
+    (crate::selection::PASTE_TEXT_REFUSED, Kind::Selection),
 ];
 
 /// The vocabulary of the debug channel — **finding Н43, task T-41-11**.
@@ -980,6 +1051,12 @@ fn row_count() -> usize {
 /// Every row of the vocabulary, in the order the indices run.
 fn rows() -> impl Iterator<Item = &'static (&'static str, Kind)> {
     OPERATIONS.iter().chain(CHANNEL_OPERATIONS)
+}
+
+/// The names of the vocabulary, «unlisted» left out — stage E125: the tests of the guard against
+/// a loop need many different operations. Names only, as [`Operation::name`] gives them.
+pub fn operation_names() -> impl Iterator<Item = &'static str> {
+    rows().skip(1).map(|(name, _)| *name)
 }
 
 /// What happened, as an index into the vocabulary.
@@ -1065,6 +1142,52 @@ pub struct Event {
     pub operation: Operation,
     /// The `HRESULT` that came with it, or [`OsCode::NONE`].
     pub code: OsCode,
+    /// How long the operation took, or [`Millis::NONE`] — stage E125, task T-125-4.
+    pub millis: Millis,
+}
+
+/// A duration the program measured itself, in milliseconds — **stage E125, task T-125-4**.
+///
+/// The fifth field of an entry, and the one number in it that is neither produced by [`record`]
+/// nor an error the system handed over. SEC-07 is kept the way [`OsCode`] keeps it: the field is
+/// private and **no constructor takes an integer — nor an `Instant`**. The one way to obtain a
+/// value is [`Span::end`], and both ends of a [`Span`] are read off the clock **inside this
+/// module** (ТЗ Э125 п. 9, решение 208.265: «миллисекунды меряет сам `diag` — не вызывающий»).
+/// An `Instant` handed in from outside would not do: `start + Duration::from_millis(code)` is an
+/// `Instant` too, and the field would carry whatever integer the caller chose.
+///
+/// It costs the ring nothing: a [`Slot`] was twenty bytes of fields padded to twenty-four for the
+/// alignment of its `u64`, and the four bytes of this field were the padding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Millis(u32);
+
+impl Millis {
+    /// No duration was measured.
+    pub const NONE: Self = Self(0);
+
+    /// The number of milliseconds.
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
+/// An operation being timed — **stage E125** (ТЗ Э125 п. 9). [`Span::begin`] reads the clock when
+/// the operation starts and [`Span::end`] when it is over; the caller holds the span in between
+/// and can neither build one nor move its start. Reading the clock allocates nothing and takes no
+/// lock, so a span may be held on any thread.
+#[derive(Clone, Copy, Debug)]
+pub struct Span(Instant);
+
+impl Span {
+    /// The operation starts now.
+    pub fn begin() -> Self {
+        Self(Instant::now())
+    }
+
+    /// The operation is over: its duration, saturating at forty-nine days.
+    pub fn end(self) -> Millis {
+        Millis(u32::try_from(self.0.elapsed().as_millis()).unwrap_or(u32::MAX))
+    }
 }
 
 impl Event {
@@ -1114,6 +1237,8 @@ struct Slot {
     at_ms: AtomicU32,
     operation: AtomicU32,
     code: AtomicI32,
+    /// [`Millis`] — stage E125; the four bytes the alignment of `stamp` left over.
+    millis: AtomicU32,
 }
 
 impl Slot {
@@ -1128,6 +1253,7 @@ impl Slot {
             at_ms: AtomicU32::new(0),
             operation: AtomicU32::new(0),
             code: AtomicI32::new(0),
+            millis: AtomicU32::new(0),
         }
     }
 }
@@ -1237,6 +1363,13 @@ pub fn init() {
 /// of a mystery. Nothing else in the module changed for it — the code below is exactly as task
 /// T-06-4 wrote it.
 pub fn record(operation: Operation, code: OsCode) {
+    record_ms(operation, code, Millis::NONE);
+}
+
+/// [`record`] with a duration the program measured — **stage E125, task T-125-4**. The same body,
+/// the same costs line by line: [`Millis`] is a `Copy` number, and storing it is one more
+/// `Relaxed` store before the stamp that publishes it.
+pub fn record_ms(operation: Operation, code: OsCode, millis: Millis) {
     let at_ms = elapsed_ms();
 
     // Relaxed is enough: the ticket only has to be unique, and the ordering that matters is
@@ -1256,7 +1389,15 @@ pub fn record(operation: Operation, code: OsCode) {
     slot.operation
         .store(u32::from(operation.index()), Ordering::Relaxed);
     slot.code.store(code.raw(), Ordering::Relaxed);
+    slot.millis.store(millis.raw(), Ordering::Relaxed);
     slot.stamp.store(ordinal + 1, Ordering::Release);
+}
+
+/// The journal could not be written — **stage E125**: the refusal of a write of the journal on the
+/// disk, recorded with the Win32 number the system gave. The one door of `app` and `watchdog` to
+/// [`OsCode::of_io`], which stays inside this module (`tests\diag.rs`).
+pub fn record_write_refused(error: &io::Error) {
+    record(Operation::JOURNAL_WRITE_REFUSED, OsCode::of_io(error));
 }
 
 /// Everything ever recorded, evicted entries included. The ring holds the last [`CAPACITY`]
@@ -1300,6 +1441,7 @@ pub fn snapshot() -> Vec<Event> {
         let at_ms = slot.at_ms.load(Ordering::Relaxed);
         let operation = Operation::from_index(slot.operation.load(Ordering::Relaxed));
         let code = OsCode(slot.code.load(Ordering::Relaxed));
+        let millis = Millis(slot.millis.load(Ordering::Relaxed));
 
         // Boehm's fence, and it stands **before** the control load rather than inside it — see
         // `Slot`. This is what keeps the three field loads above from being sunk below the check
@@ -1317,6 +1459,7 @@ pub fn snapshot() -> Vec<Event> {
             at_ms,
             operation,
             code,
+            millis,
         });
     }
 
@@ -1518,6 +1661,32 @@ pub fn dump_on_shutdown_to(target: &Path) -> bool {
     // Recorded before the dump is rendered so that the file says it was written.
     record(Operation::JOURNAL_WRITTEN, OsCode::NONE);
 
+    // ⭐ **Stage E125, task T-125-3.** When the journal is kept on the disk the file holds the
+    // week, and the end of a session is two lines appended to it — never a replacement. A session
+    // that has the file open closes it (its last entries, «program exited normally», the state
+    // file removed); a process that never opened it — the second copy of FR-82 — appends what its
+    // ring holds to a file that is already a journal of the disk, and leaves the state file of the
+    // running copy alone. Only a target that is not a journal of the disk yet gets the dump below.
+    if disk::is_open() {
+        let folder = target.parent().unwrap_or_else(|| Path::new(""));
+        return match disk::close_session(folder) {
+            Ok(()) => true,
+            Err(error) => {
+                record(Operation::JOURNAL_WRITE_REFUSED, OsCode::of_io(&error));
+                false
+            }
+        };
+    }
+    if disk::is_disk_journal(target) {
+        return match disk::append_ring(target) {
+            Ok(()) => true,
+            Err(error) => {
+                record(Operation::JOURNAL_WRITE_REFUSED, OsCode::of_io(&error));
+                false
+            }
+        };
+    }
+
     if let Err(_recorded) = write_as(target, Session::Ended) {
         // NFR-13: the outcome is examined here as well as inside `write_to`, which has already
         // put the refusal into the ring with the code the system gave (task T-34-1). Nothing
@@ -1677,6 +1846,12 @@ pub fn render_as(session: Session) -> String {
             event.operation.name(),
             event.code.raw()
         );
+
+        // Stage E125: the measured duration, when the entry has one, after the code.
+        if event.millis != Millis::NONE {
+            out.pop();
+            let _ = writeln!(out, "  {} ms", event.millis.raw());
+        }
     }
 
     out

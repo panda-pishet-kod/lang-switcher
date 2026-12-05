@@ -43,6 +43,21 @@ page. Dates are the days the releases were published (UTC).
   ✕. It has a word on the language indicator of Windows (ENG by the clock), which now shows the same thing twice, and
   a button «How to hide ENG»: on Windows 10 it opens the page «System icons» of Windows, on Windows 11 the
   instruction on the author's site. The program itself does not change that setting of Windows.
+- Crash details, always: a small file (at most 4 KB) remembers when the program started, its last sign of life,
+  sleep and wake-up, the hook put back and, after a crash, where it happened — never a key. If the previous run ended
+  unexpectedly, a window in the corner says so and offers «Write to the author…» with the crash details attached; a
+  restart or shutdown of Windows is not a failure.
+- «Keep a journal» (off by default) now keeps the full journal on disk: program events only — start and exit, the
+  place of a crash, sleep and wake, locking the session, the hook put back, one line per conversion of a selection
+  with milliseconds. A loop cannot flood it (repeats fold, at most one line a second per operation after the first
+  twenty, a storm stops writing until a minute of quiet); two files of 256 KB, at most 512 KB, 7 days. A letter to
+  the author attaches its tail.
+- Converting selected text in a busy browser no longer pastes your old clipboard instead of the conversion: the
+  program now gives your clipboard back once the application has read the paste, not after a fixed 200 ms that a
+  page with heavy scripts could outlast. Where the read can be seen (Notepad, Settings), the clipboard comes back
+  right after it; where it cannot (browsers, apps of the Microsoft Store), after 1.5 s. While the paste is read, the
+  converted text goes only to the program you paste into — not to a clipboard manager or a remote desktop client;
+  an app of the Store gets it through the clipboard service of Windows. Your clipboard still always comes back.
 
 ## 1.9.0 — 2026-11-27
 

@@ -2401,14 +2401,16 @@ impl Wizard {
         self.draft.repeat = repeat;
     }
 
-    /// One box of «Что приложить?», 0…3: the machine, the layouts, the settings, the journal.
+    /// One box of «Что приложить?», 0…4: the machine, the layouts, the settings, the journal and,
+    /// since stage E125 (T-125-6), «Сведения о сбое».
     pub fn attach(&mut self, index: usize, on: bool) {
         let attach = &mut self.draft.attach;
         match index {
             0 => attach.machine = on,
             1 => attach.layouts = on,
             2 => attach.settings = on,
-            _ => attach.journal = on,
+            3 => attach.journal = on,
+            _ => attach.crash = on,
         }
     }
 
@@ -2617,7 +2619,16 @@ pub fn wizard_pages() -> Vec<(&'static str, Wizard)> {
         settings: "Pause · auto · выделение вкл · исключений 0".to_owned(),
         journal: "12:04:11 hook.install ok\n12:04:11 layouts.cache 2".to_owned(),
         journal_entries: 37,
+        crash: String::new(),
+        journal_on_disk: false,
     };
+    // Stage E125, task T-125-6: a black box that remembers an abnormal end, in the lines the box
+    // writes, for the pages with «Сведения о сбое».
+    let crash = "previous ended abnormally, noticed 2026-12-05 09:12:05.118; started 2026-12-04 09:11:58.402; \
+                 last sign of life 2026-12-04 12:24:01.502; ran 11523100 ms; version 2.0.0; windows 19045\n\
+                 previous mark 2026-12-04 12:23:58.010 resume from hibernation\n\
+                 previous mark 2026-12-04 12:24:01.120 hook reinstalled, power resume\n\
+                 previous crash 2026-12-04 12:24:01.502 panic at src/hook.rs:812, thread input";
     let page = |trouble, step, post, done| {
         let mut wizard = Wizard::with(draft(trouble), facts.clone(), layouts.clone());
         wizard.step = step;
@@ -2646,6 +2657,19 @@ pub fn wizard_pages() -> Vec<(&'static str, Wizard)> {
             "wizard attach",
             page(Trouble::WrongResult, 3, Post::Ready, false),
         ),
+        // T-125-6: «Что приложить?» with «Сведения о сбое» — the full journal off, then kept on the
+        // disk (its own label and foot, 208.264 (1)).
+        ("wizard attach crash", {
+            let mut wizard = page(Trouble::WrongResult, 3, Post::Ready, false);
+            wizard.facts.crash = crash.to_owned();
+            wizard
+        }),
+        ("wizard attach crash disk", {
+            let mut wizard = page(Trouble::WrongResult, 3, Post::Ready, false);
+            wizard.facts.crash = crash.to_owned();
+            wizard.facts.journal_on_disk = true;
+            wizard
+        }),
         (
             "wizard preview",
             page(Trouble::WrongResult, 4, Post::Ready, false),
@@ -5234,6 +5258,10 @@ pub mod report {
         pub settings: bool,
         /// The journal, out of memory: operation names and codes, never a keystroke.
         pub journal: bool,
+        /// «Сведения о сбое» — the black box of the previous run, stage E125 (T-125-6). Its box is
+        /// shown, and the box attaches it, only when it remembers an abnormal end ([`Facts::crash`]
+        /// not empty).
+        pub crash: bool,
     }
 
     impl Default for Attach {
@@ -5243,6 +5271,7 @@ pub mod report {
                 layouts: true,
                 settings: true,
                 journal: true,
+                crash: true,
             }
         }
     }
@@ -5348,6 +5377,34 @@ pub mod report {
         pub journal: String,
         /// How many entries that journal holds — the number the check box shows.
         pub journal_entries: usize,
+        /// The black box for the letter — `diag::blackbox::text_for_letter`, stage E125 (T-125-6):
+        /// empty unless it remembers an abnormal end, and then the box «Сведения о сбое» is not
+        /// there at all.
+        pub crash: String,
+        /// Whether the full journal is kept on the disk (`[diagnostics] log_enabled`): the label of
+        /// the journal and the foot of «Что приложить?» say which journal goes (208.264 (1)).
+        pub journal_on_disk: bool,
+    }
+
+    /// The label of the journal — in «Что приложить?» and in the letter alike (208.264 (1)): «Журнал
+    /// программы из памяти» while the full journal is off, «Журнал программы» while it is kept on
+    /// the disk — stage E125, task T-125-6.
+    pub const fn journal_label(on_disk: bool) -> u16 {
+        if on_disk {
+            crate::settings::IDS_WIZARD_ATTACH_JOURNAL_DISK
+        } else {
+            crate::settings::IDS_WIZARD_ATTACH_JOURNAL
+        }
+    }
+
+    /// The foot of «Что приложить?» by the same switch: the journal out of memory needs no file;
+    /// the journal on the disk keeps the runs before this one too.
+    pub const fn attach_foot(on_disk: bool) -> u16 {
+        if on_disk {
+            crate::settings::IDS_WIZARD_ATTACH_FOOT_DISK
+        } else {
+            crate::settings::IDS_WIZARD_ATTACH_FOOT
+        }
     }
 
     /// **The whole text of an appeal** — FR-104, and a pure function of its two arguments.
@@ -5361,13 +5418,12 @@ pub mod report {
     /// the sentence it was made of.
     pub fn build(draft: &Draft, facts: &Facts) -> String {
         use settings::{
-            IDS_WIZARD_ATTACH_JOURNAL, IDS_WIZARD_ATTACH_LAYOUTS, IDS_WIZARD_ATTACH_MACHINE,
-            IDS_WIZARD_ATTACH_SETTINGS, IDS_WIZARD_CARD_IDEA, IDS_WIZARD_CARD_WRONG,
-            IDS_WIZARD_EXPECTED, IDS_WIZARD_FIELD_NORMAL, IDS_WIZARD_FIELD_PASSWORD,
-            IDS_WIZARD_FIELD_UNKNOWN, IDS_WIZARD_GOT, IDS_WIZARD_PROGRAM, IDS_WIZARD_REPEAT,
-            IDS_WIZARD_REPEAT_ALWAYS, IDS_WIZARD_REPEAT_ONCE, IDS_WIZARD_REPEAT_SOMETIMES,
-            IDS_WIZARD_TRANSLATION_LINE, IDS_WIZARD_TYPED_IN, IDS_WIZARD_WHAT_TITLE,
-            IDS_WIZARD_WHERE_FIELD, text,
+            IDS_WIZARD_ATTACH_LAYOUTS, IDS_WIZARD_ATTACH_MACHINE, IDS_WIZARD_ATTACH_SETTINGS,
+            IDS_WIZARD_CARD_IDEA, IDS_WIZARD_CARD_WRONG, IDS_WIZARD_EXPECTED,
+            IDS_WIZARD_FIELD_NORMAL, IDS_WIZARD_FIELD_PASSWORD, IDS_WIZARD_FIELD_UNKNOWN,
+            IDS_WIZARD_GOT, IDS_WIZARD_PROGRAM, IDS_WIZARD_REPEAT, IDS_WIZARD_REPEAT_ALWAYS,
+            IDS_WIZARD_REPEAT_ONCE, IDS_WIZARD_REPEAT_SOMETIMES, IDS_WIZARD_TRANSLATION_LINE,
+            IDS_WIZARD_TYPED_IN, IDS_WIZARD_WHAT_TITLE, IDS_WIZARD_WHERE_FIELD, text,
         };
 
         let mut out = String::with_capacity(1024);
@@ -5446,6 +5502,7 @@ pub mod report {
                 layouts: false,
                 settings: false,
                 journal: false,
+                crash: false,
             }
         } else {
             draft.attach
@@ -5467,9 +5524,21 @@ pub mod report {
             line(&mut out, &text(IDS_WIZARD_ATTACH_SETTINGS), &facts.settings);
         }
 
+        // Stage E125, task T-125-6: the black box, before the journal — only when it remembers an
+        // abnormal end (the box of the step exists only then) and its box is ticked.
+        if attach.crash && !facts.crash.trim().is_empty() {
+            out.push('\n');
+            out.push_str(&text(crate::settings::IDS_WIZARD_ATTACH_CRASH));
+            out.push('\n');
+            out.push_str(&"-".repeat(32));
+            out.push('\n');
+            out.push_str(facts.crash.trim_end());
+            out.push('\n');
+        }
+
         if attach.journal && !facts.journal.trim().is_empty() {
             out.push('\n');
-            out.push_str(&text(IDS_WIZARD_ATTACH_JOURNAL));
+            out.push_str(&text(journal_label(facts.journal_on_disk)));
             out.push('\n');
             out.push_str(&"-".repeat(32));
             out.push('\n');
@@ -5627,8 +5696,10 @@ pub mod report {
             monitors: monitors_now(),
             layouts: layouts_now(),
             settings: settings_line,
-            journal: crate::diag::render(),
+            journal: journal_for_the_letter(),
             journal_entries: crate::diag::snapshot().len(),
+            crash: crate::diag::blackbox::text_for_letter().unwrap_or_default(),
+            journal_on_disk: crate::diag::log_enabled(),
         }
     }
 
@@ -5649,6 +5720,36 @@ pub mod report {
                 build.as_str(),
             ],
         )
+    }
+
+    /// «Журнал программы» of the letter — **stage E125, task T-125-6** (ТЗ Э125 п. 8): the dump of
+    /// the ring as before, and when the journal is kept on the disk, the tail of the file after it —
+    /// the marks of the previous runs (an abnormal end, a crash) are there and nowhere else. At most
+    /// [`crate::diag::disk::LETTER_TAIL_BYTES`] of the file, so the body stays inside what the site
+    /// accepts.
+    fn journal_for_the_letter() -> String {
+        let mut journal = crate::diag::render();
+        if let Some(folder) = crate::diag::log_dir()
+            && let Some(tail) =
+                crate::diag::disk::tail_for_letter(&folder, crate::diag::disk::LETTER_TAIL_BYTES)
+            && !tail.trim().is_empty()
+        {
+            journal.push_str(
+                "
+--- the journal on the disk, the last lines ---
+
+",
+            );
+            journal.push_str(&tail.replace("\r\n", "\n"));
+        }
+        journal
+    }
+
+    /// The build number of Windows (`CurrentBuild`) — the start line of the journal on the disk,
+    /// stage E125. Empty when the key will not open.
+    pub fn windows_build_number() -> String {
+        let [_, _, build] = current_version();
+        build
     }
 
     /// Whether this is Windows 11 — by the build number, as [`eleven`] tells it (Z11 of AUDIT-180:

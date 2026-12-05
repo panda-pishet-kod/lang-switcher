@@ -748,6 +748,15 @@ impl Clipboard {
                     // really went wrong.
                     if attempt < OPEN_ATTEMPTS {
                         OPEN_RETRIES.fetch_add(1, Ordering::Relaxed);
+                        // ⭐ **Stage E125, решение 208.278 — the holder may be waiting for us.**
+                        // Since step 6 promises its text, a program that holds the clipboard open
+                        // may be inside `GetClipboardData`, waiting for this thread's window to
+                        // answer `WM_RENDERFORMAT`; a retry that only sleeps waits for it while it
+                        // waits for the retry, and step 8 gave up after its ten tries — the user's
+                        // clipboard lost to the conversion (`a_reader_waiting_for_the_text_does_not_
+                        // lock_step_eight_out`). The sent message is answered here, as between the
+                        // looks of step 3 (task T-76-1, [`let_sent_messages_through`]).
+                        let_sent_messages_through();
                         sleep(OPEN_RETRY_INTERVAL);
                     }
                 }
@@ -851,31 +860,62 @@ impl Clipboard {
     /// and must not be freed by us, and on failure [`Block`] still owns it and frees it as this
     /// frame leaves. That split is the whole reason [`Block::release`] exists.
     fn put(&self, format: u32, bytes: &[u8]) -> WinResult<()> {
-        let mut block = Block::alloc(bytes.len())?;
+        hand_over(format, bytes)
+    }
 
-        block.fill(bytes)?;
+    /// Promises `format` without its data — **step 6 of FR-61 since stage E125, решение 208.278**:
+    /// the data is asked for by the first reader, with `WM_RENDERFORMAT` to the window that
+    /// emptied the clipboard, and [`handle_render_message`] hands it over then.
+    fn promise(&self, format: u32) -> WinResult<()> {
+        // SAFETY: no arguments; the last error is cleared so that the answer below can be read.
+        unsafe {
+            windows::Win32::Foundation::SetLastError(windows::Win32::Foundation::WIN32_ERROR(0))
+        };
 
-        let handle = HANDLE(block.release().0);
-
-        // SAFETY: the clipboard is open and was emptied by us, so this process owns it — the
-        // precondition of `SetClipboardData`. `handle` is a movable global block this frame
-        // allocated and unlocked, and `release` has already given up our claim on it, so the
-        // system's taking ownership is not a double owner. NFR-13: the binding turns the null
-        // return into `Err`.
-        match unsafe { SetClipboardData(format, Some(handle)) } {
+        // SAFETY: the clipboard is open and was emptied by us — the precondition. No handle is the
+        // documented promise of delayed rendering; nothing of ours is handed over.
+        match unsafe { SetClipboardData(format, None) } {
             Ok(_) => Ok(()),
-            Err(error) => {
-                // Ownership did not pass after all. Reclaiming it here is the difference
-                // between a refused format and a leak of the user's own data.
-                let mut orphan = HGLOBAL(handle.0);
+            // NFR-13: a promise is answered with a null handle, success or not — the documented
+            // way to tell them apart is the last error, cleared above.
+            Err(error) if error.code().is_ok() => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}
 
-                // SAFETY: `orphan` is the block allocated above. `SetClipboardData` failed, so
-                // the system did not take it and this frame is still its only owner; the
-                // `Free` implementation checks the handle for validity and frees it once.
-                unsafe { orphan.free() };
+/// Puts `bytes` on the clipboard under `format` — the body of [`Clipboard::put`], and of the
+/// render of the promise of step 6 ([`handle_render_message`]), where the clipboard is held open
+/// for us by the reader the system is rendering for (решение 208.278). Those two are its callers.
+///
+/// The block is allocated movable, filled and handed over; on success the **system** owns it
+/// and must not be freed by us, and on failure [`Block`] still owns it and frees it as this
+/// frame leaves. That split is the whole reason [`Block::release`] exists.
+fn hand_over(format: u32, bytes: &[u8]) -> WinResult<()> {
+    let mut block = Block::alloc(bytes.len())?;
 
-                Err(error)
-            }
+    block.fill(bytes)?;
+
+    let handle = HANDLE(block.release().0);
+
+    // SAFETY: the clipboard is open — by this thread and emptied by us ([`Clipboard::put`]), or by
+    // the reader the system asks us to render for ([`handle_render_message`]) — which is the
+    // precondition of `SetClipboardData`. `handle` is a movable global block this frame allocated
+    // and unlocked, and `release` has already given up our claim on it, so the system's taking
+    // ownership is not a double owner. NFR-13: the binding turns the null return into `Err`.
+    match unsafe { SetClipboardData(format, Some(handle)) } {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            // Ownership did not pass after all. Reclaiming it here is the difference
+            // between a refused format and a leak of the user's own data.
+            let mut orphan = HGLOBAL(handle.0);
+
+            // SAFETY: `orphan` is the block allocated above. `SetClipboardData` failed, so
+            // the system did not take it and this frame is still its only owner; the
+            // `Free` implementation checks the handle for validity and frees it once.
+            unsafe { orphan.free() };
+
+            Err(error)
         }
     }
 }
@@ -1615,6 +1655,708 @@ pub fn restore_after(
     restore(owner, snapshot)
 }
 
+// ---------------------------------------------------------------------------------------
+// ⭐ Stage E125, решение 208.275 — step 8 waits for the paste to read (SPEC §10 №27)
+// ---------------------------------------------------------------------------------------
+
+/// The longest step 8 waits for the application to read what step 6 wrote — «потолок ~1,5 с,
+/// дальше — как сейчас» (решение 208.275). A delay of section 7 longer than this is the ceiling
+/// instead.
+pub const PASTE_READ_CEILING: Duration = Duration::from_millis(1500);
+
+/// After the application closed the clipboard it read, this much quiet before the snapshot goes
+/// back: Chromium reads the list of formats and then the text, in two opens a few milliseconds
+/// apart.
+pub const PASTE_READ_QUIET: Duration = Duration::from_millis(100);
+
+/// How long one nap of the wait is — the read of a browser holds the clipboard open for 5 to
+/// 10 ms (the witness of stage E125); a read the naps miss costs the ceiling, never the paste.
+pub const PASTE_READ_NAP: Duration = Duration::from_millis(1);
+
+/// The journal name of a step 8 that did not see the application read and put the snapshot back
+/// at [`PASTE_READ_CEILING`] — stage E125. A name and nothing else (SEC-07).
+pub const PASTE_READ_NOT_SEEN: &str = "paste read not seen, restored at the ceiling";
+
+/// The journal name of a step 8 that saw the application read the promised text of step 6 —
+/// stage E125, решение 208.278 — with the milliseconds from step 6 to the read. A name and a
+/// number and nothing else (SEC-07).
+pub const PASTE_READ_SIGNALLED: &str = "paste read signalled by the reader";
+
+/// The journal name of a step 8 whose promised text was asked for by another process first — the
+/// history of the clipboard, a clipboard manager, the service of a virtual machine — so that the
+/// read of the paste itself could not be seen, and the snapshot went back at the ceiling (решение
+/// 208.278). A name and nothing else (SEC-07).
+pub const PASTE_READ_ELSEWHERE: &str =
+    "paste text rendered for another process, restored at the ceiling";
+
+/// What the wait of step 8 asks the machine — a seam, so that a test can play any application
+/// against it with a clock of its own.
+pub trait PasteLooks {
+    /// The window holding the clipboard open now and the process it belongs to, or `None`.
+    fn opener(&mut self) -> Option<(usize, u32)>;
+    /// The window and the process the promised text of step 6 was handed over to — the reader that
+    /// held the clipboard open when the system asked this program for it — or `None` while nobody
+    /// has asked (решение 208.278).
+    fn rendered_for(&mut self) -> Option<(usize, u32)>;
+    /// Time since the paste.
+    fn elapsed(&mut self) -> Duration;
+    /// One nap between two looks.
+    fn nap(&mut self);
+}
+
+/// How the wait of step 8 ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteRead {
+    /// The application read and closed the clipboard; the snapshot may go back now.
+    Seen,
+    /// Another process asked for the text first: the read of the paste cannot be told, and the
+    /// snapshot goes back at [`PASTE_READ_CEILING`], as before stage E125 (FR-64).
+    Elsewhere,
+    /// Nobody asked for the text by [`PASTE_READ_CEILING`]: the snapshot goes back all the same
+    /// (FR-64).
+    Ceiling,
+}
+
+/// **The wait of step 8 since stage E125** (решения 208.275, 208.278; SPEC §10 №27): the snapshot
+/// goes back when the application the `Ctrl+V` of step 6 went to — the process `reader` — has read
+/// the text and closed the clipboard and [`PASTE_READ_QUIET`] has passed, but **never before
+/// `at_least`** (the delay of section 7, as before this stage) and **never after `ceiling`**.
+///
+/// Before this stage step 8 waited `at_least` and nothing else, and an application slower than
+/// that — a browser whose page keeps its main thread busy — read the user's old clipboard back
+/// instead of the conversion: measured in Opera, 9 presses of 60, every one of them a read
+/// 263–845 ms after the write, after the restore at 200–300 ms.
+///
+/// # The read is a signal, not a look — решение 208.278
+///
+/// Step 6 promises the text instead of writing it ([`promise_unicode_text`]), and the read itself
+/// asks this program's window for it: [`PasteLooks::rendered_for`] names who held the clipboard
+/// open at that moment. The first fix of the stage (208.275) looked for the open with
+/// `GetOpenClipboardWindow` between naps, and the read of Chromium — one open of a microsecond —
+/// slipped between them: Opera and Edge, 48 of 50 «not seen», every one of them restored at the
+/// ceiling. An open that is not the read — Chromium looks at the list of formats first — now
+/// releases nothing.
+///
+/// Only `readers` count — the process of the window in front and the processes of its child
+/// windows ([`foreground_readers`]; an app of the Store paints in a child window of
+/// `ApplicationFrameHost`): the history of the clipboard (`svchost`), the clipboard service of a
+/// virtual machine and every other reader are not the paste. Since решение 208.281 they are not
+/// given the text at all ([`may_render`]), so the first to ask is the paste; one this program could
+/// not name (a clipboard opened without a window) is given it, and if that was not the paste, the
+/// read of the paste cannot be told — [`PasteRead::Elsewhere`], the ceiling. This program's own
+/// window `own` does not count either. FR-64 is never weakened: the snapshot always goes back.
+pub fn wait_for_paste_read(
+    looks: &mut impl PasteLooks,
+    readers: &[u32],
+    own: usize,
+    at_least: Duration,
+    ceiling: Duration,
+) -> PasteRead {
+    let ceiling = ceiling.max(at_least);
+    let mut closed_at: Option<Duration> = None;
+
+    loop {
+        let now = looks.elapsed();
+        let rendered = looks.rendered_for().filter(|&(window, _)| window != own);
+        let signalled = rendered.is_some_and(|(_, process)| readers.contains(&process));
+
+        if signalled {
+            // The read is under way from the moment it asked; it is over when the reader lets the
+            // clipboard go.
+            let still_open = looks
+                .opener()
+                .is_some_and(|(window, process)| window != own && readers.contains(&process));
+            if still_open {
+                closed_at = None;
+            } else if closed_at.is_none() {
+                closed_at = Some(now);
+            }
+        }
+
+        if now >= at_least
+            && closed_at.is_some_and(|closed| now.saturating_sub(closed) >= PASTE_READ_QUIET)
+        {
+            return PasteRead::Seen;
+        }
+        if now >= ceiling {
+            return if rendered.is_some() && !signalled {
+                PasteRead::Elsewhere
+            } else {
+                PasteRead::Ceiling
+            };
+        }
+
+        looks.nap();
+    }
+}
+
+/// The machine's own looks: `GetOpenClipboardWindow` and the clock, sent messages let through
+/// between naps for the reason [`wait_for_change`] gives (task T-76-1).
+struct LiveLooks {
+    started: Instant,
+    /// A waitable timer of high resolution for the naps: `Sleep(1)` sleeps a tick of the system clock,
+    /// 15.6 ms on most machines, and the read of a browser holds the clipboard open for 5 to 10 ms.
+    /// `None` where Windows will not make one (before Windows 10 1803) — the naps are `Sleep`.
+    timer: Option<windows::Win32::Foundation::HANDLE>,
+}
+
+impl LiveLooks {
+    fn new() -> Self {
+        use windows::Win32::System::Threading::{
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, TIMER_ALL_ACCESS,
+        };
+        // SAFETY: no attributes, no name; the handle is closed in `Drop`.
+        let timer = unsafe {
+            CreateWaitableTimerExW(
+                None,
+                windows::core::PCWSTR::null(),
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                TIMER_ALL_ACCESS.0,
+            )
+        }
+        .ok();
+        Self {
+            started: Instant::now(),
+            timer,
+        }
+    }
+}
+
+impl Drop for LiveLooks {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            // SAFETY: the handle of `new`, closed once.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(timer) };
+        }
+    }
+}
+
+/// The window holding the clipboard open now and the process it belongs to, or `None`.
+fn clipboard_opener() -> Option<(usize, u32)> {
+    use windows::Win32::System::DataExchange::GetOpenClipboardWindow;
+    // SAFETY: no arguments; the answer is a handle, or an error when nobody holds the clipboard.
+    let window = unsafe { GetOpenClipboardWindow() }.ok()?;
+    if window.0.is_null() {
+        return None;
+    }
+    let mut process = 0u32;
+    // SAFETY: a window handle the system just named and a local to write into.
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    (process != 0).then_some((window.0 as usize, process))
+}
+
+impl PasteLooks for LiveLooks {
+    fn opener(&mut self) -> Option<(usize, u32)> {
+        clipboard_opener()
+    }
+
+    fn rendered_for(&mut self) -> Option<(usize, u32)> {
+        RENDERED
+            .get()
+            .map(|rendered| (rendered.window, rendered.process))
+    }
+
+    fn elapsed(&mut self) -> Duration {
+        self.started.elapsed()
+    }
+
+    fn nap(&mut self) {
+        let_sent_messages_through();
+        let due = -i64::try_from(PASTE_READ_NAP.as_nanos() / 100).unwrap_or(10_000);
+        // SAFETY: the timer of `new`, a due time of this frame; no completion routine.
+        let armed = self.timer.is_some_and(|timer| unsafe {
+            windows::Win32::System::Threading::SetWaitableTimer(
+                timer,
+                &raw const due,
+                0,
+                None,
+                None,
+                false,
+            )
+            .is_ok()
+        });
+        match self.timer {
+            // SAFETY: the armed timer of `new`; the wait is bounded.
+            Some(timer) if armed => unsafe {
+                let _ = windows::Win32::System::Threading::WaitForSingleObject(timer, 20);
+            },
+            _ => sleep(PASTE_READ_NAP),
+        }
+    }
+}
+
+/// The most processes [`Readers`] holds — the window in front and its child windows.
+pub const MAX_READERS: usize = 16;
+
+/// **Who may read the paste — stage E125, решение 208.281**: a short list of processes, on the
+/// stack — no buffer of the heap, nothing of the user's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Readers {
+    list: [u32; MAX_READERS],
+    len: usize,
+}
+
+impl Readers {
+    /// The processes of `processes`, the first [`MAX_READERS`] of them, each once — for the tests.
+    pub fn of(processes: &[u32]) -> Self {
+        let mut readers = Self::default();
+        for &process in processes {
+            readers.add(process);
+        }
+        readers
+    }
+
+    /// Adds `process` unless it is zero, known already or the list is full; answers whether the
+    /// list has room for more.
+    fn add(&mut self, process: u32) -> bool {
+        if process != 0 && !self.as_slice().contains(&process) && self.len < MAX_READERS {
+            self.list[self.len] = process;
+            self.len += 1;
+        }
+        self.len < MAX_READERS
+    }
+
+    /// The processes, in the order they were found.
+    pub fn as_slice(&self) -> &[u32] {
+        &self.list[..self.len]
+    }
+
+    /// Whether the list names nobody.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+/// **Who may read the paste — stage E125, решение 208.281**: the process of the window in front
+/// — the one a `Ctrl+V` sent now goes to — and the processes of its child windows, at most
+/// [`MAX_READERS`]: an app of the Microsoft Store paints in a child window of `ApplicationFrameHost`
+/// and reads the clipboard in its own process. Empty when there is no window in front.
+fn foreground_readers() -> Readers {
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
+    use windows::core::BOOL;
+
+    let mut readers = Readers::default();
+    // SAFETY: no arguments; the answer is a handle or null.
+    let window = unsafe { GetForegroundWindow() };
+    if window.0.is_null() {
+        return readers;
+    }
+    let mut process = 0u32;
+    // SAFETY: a window handle the system just named and a local to write into.
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    if process == 0 {
+        return readers;
+    }
+    readers.add(process);
+
+    /// One child window: its process into the list `lparam` points at, once.
+    // SAFETY: called by `EnumChildWindows` below only, with the address of its list as `lparam`.
+    unsafe extern "system" fn child(window: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` is the address of the list of the frame below, alive for the whole
+        // enumeration, which runs on this thread.
+        let readers = unsafe { &mut *(lparam.0 as *mut Readers) };
+        let mut process = 0u32;
+        // SAFETY: a window handle the system passes and a local to write into.
+        unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+        BOOL::from(readers.add(process))
+    }
+
+    let list = LPARAM(&raw mut readers as isize);
+    // SAFETY: the callback above and the address of a live local; the call returns when the
+    // enumeration is over. Its answer says nothing a caller needs — the list is what was found.
+    let _ = unsafe { EnumChildWindows(Some(window), Some(child), list) };
+    readers
+}
+
+/// **Whether a process runs in the sandbox of the Store — stage E125, решение 208.282**: its token
+/// says it is an AppContainer. Such an app does not open the clipboard itself — the clipboard
+/// service of Windows reads and writes it on its behalf (the stand of 208.281: Sticky Notes, 0 of 5
+/// with the text refused to that service). A process this program may not look at counts as not
+/// sandboxed — the window it is in was in front of the user, and the rule of 208.281 then holds.
+pub fn is_sandboxed(process: u32) -> bool {
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
+    use windows::Win32::System::Threading::{
+        OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    // SAFETY: the least access that opens a token; the handle is closed below on every road.
+    let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) })
+    else {
+        return false;
+    };
+    let mut token = HANDLE::default();
+    // SAFETY: a live process handle and a local to write the token into.
+    let opened = unsafe { OpenProcessToken(handle, TOKEN_QUERY, &raw mut token) };
+    let mut flag = 0u32;
+    let mut size = 0u32;
+    let answered = opened.is_ok() && {
+        // SAFETY: a token just opened; the buffer is a live `u32` of the size the class asks.
+        unsafe {
+            GetTokenInformation(
+                token,
+                TokenIsAppContainer,
+                Some((&raw mut flag).cast()),
+                size_of::<u32>() as u32,
+                &raw mut size,
+            )
+        }
+        .is_ok()
+    };
+    // SAFETY: handles this function opened; a failed close leaves nothing to do (NFR-13: seen).
+    unsafe {
+        if opened.is_ok() {
+            let _ = windows::Win32::Foundation::CloseHandle(token);
+        }
+        let _ = windows::Win32::Foundation::CloseHandle(handle);
+    }
+    answered && flag != 0
+}
+
+/// **Who the promised text is given to while step 8 waits — решения 208.281, 208.282**: the
+/// processes the paste goes to; but when any of them is sandboxed (an app of the Store in its frame,
+/// the process of its `CoreWindow`), anybody — the clipboard service reads for it — and step 8
+/// then waits to the ceiling, for that service reads before the paste as well. `None` — anybody.
+pub fn given_to(readers: Readers, sandboxed: impl Fn(u32) -> bool) -> Option<Readers> {
+    if readers.is_empty() || readers.as_slice().iter().any(|&process| sandboxed(process)) {
+        None
+    } else {
+        Some(readers)
+    }
+}
+
+/// **Step 8 after a paste, since stage E125**: [`restore_after`] with the wait of
+/// [`wait_for_paste_read`] in place of its plain delay — `readers` are the processes the `Ctrl+V`
+/// went to ([`foreground_readers`]). Everything after the wait is [`restore_after`]'s: the gate of
+/// П-5, then the restore. Whatever happened, the text of step 6 is no longer kept for `readers`
+/// only ([`free_the_promise`]).
+pub fn restore_after_paste(
+    owner: HWND,
+    snapshot: &Snapshot,
+    delay: Duration,
+    answer: ProbeAnswer,
+    readers: &[u32],
+) -> Result<Restored, ClipboardError> {
+    require_blocking_thread()?;
+
+    let mut looks = LiveLooks::new();
+    let read = wait_for_paste_read(
+        &mut looks,
+        readers,
+        owner.0 as usize,
+        delay,
+        PASTE_READ_CEILING,
+    );
+    free_the_promise();
+    // Stage E125, решение 208.278: one line of the full journal per wait — who read, and when.
+    let (name, millis) = match read {
+        PasteRead::Seen => (
+            PASTE_READ_SIGNALLED,
+            RENDERED
+                .get()
+                .map_or(crate::diag::Millis::NONE, |rendered| rendered.after),
+        ),
+        PasteRead::Elsewhere => (PASTE_READ_ELSEWHERE, crate::diag::Millis::NONE),
+        PasteRead::Ceiling => (PASTE_READ_NOT_SEEN, crate::diag::Millis::NONE),
+    };
+    crate::diag::record_ms(
+        crate::diag::Operation::from_name(name),
+        crate::diag::OsCode::NONE,
+        millis,
+    );
+
+    if !restore_is_due(sequence_number(), answer) {
+        return Ok(Restored::default());
+    }
+
+    restore(owner, snapshot)
+}
+
+// ---------------------------------------------------------------------------------------
+// ⭐ Stage E125, решение 208.278 — step 6 promises the text, and the read of the paste asks for it
+// ---------------------------------------------------------------------------------------
+
+/// The text step 6 promised the clipboard and has not handed over yet — on the thread of the
+/// window that made the promise, the UI thread. The block is the user's text in another layout,
+/// zeroed when the value is dropped (SEC-01, SEC-02): at the read that takes it, when the
+/// clipboard is emptied by anybody (`WM_DESTROYCLIPBOARD`), at the next promise.
+struct Promise {
+    /// The window the promise was made from — the clipboard's owner, the one the system asks.
+    owner: usize,
+    /// The `CF_UNICODETEXT` block, terminator included.
+    bytes: Vec<u8>,
+    /// The only processes the text is given to while step 8 waits (решение 208.281), or `None` —
+    /// to anybody, as a clipboard gives ([`may_render`]).
+    readers: Option<Readers>,
+}
+
+impl Drop for Promise {
+    fn drop(&mut self) {
+        crate::buffer::zero_slice(&mut self.bytes);
+    }
+}
+
+/// Who the promised text was handed over to — [`PasteLooks::rendered_for`].
+#[derive(Clone, Copy, Debug)]
+struct Rendered {
+    /// The window holding the clipboard open when the system asked for the text.
+    window: usize,
+    /// Its process.
+    process: u32,
+    /// From step 6 to the read, for the journal.
+    after: crate::diag::Millis,
+}
+
+thread_local! {
+    /// The text step 6 promised, until somebody reads it ([`Promise`]).
+    static PROMISE: core::cell::RefCell<Option<Promise>> = const { core::cell::RefCell::new(None) };
+    /// Who read it, since the last promise.
+    static RENDERED: core::cell::Cell<Option<Rendered>> = const { core::cell::Cell::new(None) };
+    /// When the last promise was made.
+    static PROMISED_AT: core::cell::Cell<Option<crate::diag::Span>> =
+        const { core::cell::Cell::new(None) };
+}
+
+/// Promises `text` as `CF_UNICODETEXT` — **step 6 of FR-61 since stage E125, решение 208.278**.
+///
+/// [`write_unicode_text`] with one difference: the text is not handed to the clipboard here but
+/// kept on this thread, and the clipboard carries the promise of it (`SetClipboardData` with no
+/// data). The first program that reads asks this program's window for it with `WM_RENDERFORMAT`
+/// ([`handle_render_message`]) — and that is the moment step 8 waits for ([`wait_for_paste_read`]):
+/// the read of the paste, told exactly, where a look between naps missed the read of Chromium.
+///
+/// Everything else is [`write_unicode_text`]'s, for its reasons: the mark of FR-63 hung on the
+/// emptying (Т-18-1), the number taken on the line after the release (T-19-3), the three
+/// [`PRIVACY_MARKERS`] with their data — the history of Win+V and the cloud clipboard do not ask
+/// for the text, so the first to ask is the paste.
+///
+/// **Only step 6 promises.** The buttons that copy a letter, an address or the words of the
+/// settings write with [`write_unicode_text`]: their text must stay on the clipboard after this
+/// program has gone, and a promise of a window that no longer exists is an empty clipboard.
+///
+/// `readers` — the processes the paste goes to ([`foreground_readers`]): until step 8 is over
+/// ([`free_the_promise`]) nobody else is given the text (решение 208.281, [`may_render`]); `None` —
+/// anybody is.
+pub fn promise_unicode_text(
+    owner: HWND,
+    text: &str,
+    readers: Option<Readers>,
+) -> Result<(), ClipboardError> {
+    let mut promise = Some(Promise {
+        owner: owner.0 as usize,
+        bytes: encode_utf16(text),
+        readers,
+    });
+    let mut emptied = false;
+    let mut sequence = None;
+
+    RENDERED.set(None);
+
+    let outcome = Clipboard::open(owner).and_then(|clipboard| {
+        // Answers `WM_DESTROYCLIPBOARD` at the owner before it — a promise of the last press still
+        // held is dropped there, before the new one is kept.
+        clipboard.empty()?;
+
+        // Past this line the clipboard is not what the user left there, whatever happens next.
+        emptied = true;
+
+        // Kept before it is promised: nobody can ask while this thread holds the clipboard, and
+        // the first reader may ask the moment it is closed.
+        PROMISE.with(|slot| *slot.borrow_mut() = promise.take());
+
+        let put = clipboard.promise(CF_UNICODETEXT);
+
+        // ⭐ **Task T-38-6, decision 121.7.** The privacy markers beside the text, as
+        // [`write_unicode_text`] puts them.
+        if put.is_ok() {
+            for marker in privacy_markers() {
+                if marker != 0 {
+                    let _ = clipboard.put(marker, &PRIVACY_MARKER_DATA);
+                }
+            }
+        }
+
+        drop(clipboard);
+        sequence = own_change_number(owner);
+
+        put.map_err(ClipboardError::from)
+    });
+
+    // A promise the clipboard refused is nothing anybody can ask for: dropped, zeroed.
+    if outcome.is_err() {
+        PROMISE.with(|slot| drop(slot.borrow_mut().take()));
+    }
+    // A promise never kept — the clipboard would not open — is zeroed here.
+    drop(promise);
+
+    if emptied && let Some(sequence) = sequence {
+        note_own_write(sequence);
+    }
+
+    outcome?;
+
+    PROMISED_AT.set(Some(crate::diag::Span::begin()));
+
+    Ok(())
+}
+
+/// Whether this thread still holds the text step 6 promised — for the tests: after step 8 it
+/// must not (SEC-02), whichever way step 8 ended.
+pub fn promise_held() -> bool {
+    PROMISE.with(|slot| slot.borrow().is_some())
+}
+
+/// The process the text of the last promise of this thread was handed over to, or `None` while
+/// nobody asked — for the tests, to name a reader that came first.
+pub fn rendered_for_process() -> Option<u32> {
+    RENDERED.get().map(|rendered| rendered.process)
+}
+
+/// **The owner's end of the promise of step 6 — stage E125, решение 208.278.** Called by
+/// `app::window_proc` for every message of the UI window (and by the window of a test); answers
+/// `None` for everything that is not one of the clipboard's three questions to the window that
+/// made the promise on this thread.
+///
+/// * `WM_RENDERFORMAT` — a program reads the text. It is handed over into the clipboard the reader
+///   holds open, and who the reader is is noted for step 8 ([`PasteLooks::rendered_for`]). The
+///   text this thread kept is zeroed then. `CF_TEXT` and `CF_OEMTEXT`, which the system makes out
+///   of `CF_UNICODETEXT`, ask for `CF_UNICODETEXT` too.
+/// * `WM_RENDERALLFORMATS` — the window is going away with the promise unread: the text is put on
+///   the clipboard, if it is still ours, as before this stage it stood there from step 6.
+/// * `WM_DESTROYCLIPBOARD` — somebody emptied the clipboard: the user copied, or step 8 put the
+///   snapshot back. The text is dropped, zeroed; whether step 8 writes is still decided by
+///   [`restore_is_due`], by the number.
+///
+/// SEC-05: a process at the same integrity level can send all three. A forged `WM_RENDERFORMAT`
+/// meets a clipboard nobody is reading — the system refuses the data, and the text stays kept for
+/// the real read; a forged `WM_DESTROYCLIPBOARD` drops the text, and the paste then reads an empty
+/// clipboard — what that process could do by emptying the clipboard itself.
+pub fn handle_render_message(
+    hwnd: HWND,
+    message: u32,
+    wparam: windows::Win32::Foundation::WPARAM,
+) -> Option<windows::Win32::Foundation::LRESULT> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS, WM_RENDERFORMAT,
+    };
+
+    if !matches!(
+        message,
+        WM_RENDERFORMAT | WM_RENDERALLFORMATS | WM_DESTROYCLIPBOARD
+    ) {
+        return None;
+    }
+
+    let promised_here = PROMISE.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|promise| promise.owner == hwnd.0 as usize)
+    });
+    if !promised_here {
+        return None;
+    }
+
+    match message {
+        WM_RENDERFORMAT if wparam.0 == CF_UNICODETEXT as usize => render_for_the_reader(),
+        WM_RENDERALLFORMATS => render_before_the_window_goes(hwnd),
+        WM_DESTROYCLIPBOARD => PROMISE.with(|slot| drop(slot.borrow_mut().take())),
+        _ => {}
+    }
+
+    Some(windows::Win32::Foundation::LRESULT(0))
+}
+
+/// The journal name of a request for the promised text this program did not answer, because the
+/// process asking is not the one the paste went to (решение 208.281) — the history of the
+/// clipboard, a remote desktop, a clipboard manager. A name and nothing else: neither the process
+/// nor the text (SEC-07).
+pub const PASTE_TEXT_REFUSED: &str = "paste text refused to a process the paste did not go to";
+
+/// **Whether the promised text is given to the program asking for it — решение 208.281.** `opener`
+/// is the window holding the clipboard open as the system asks (`GetOpenClipboardWindow`) and its
+/// process; `owner` the window of the promise; `readers` the processes the paste went to, `None`
+/// once step 8 is over.
+///
+/// Given: to anybody once step 8 is over; to a reader this program cannot name — a clipboard
+/// opened without a window — for an empty paste would cost more than a missed signal; to this
+/// program's own window; to the processes of `readers`. Refused: every other process while step 8
+/// waits. A refused program gets no text, the promise stays, and the next one that asks is asked
+/// about in its turn (the probe of 208.281: the system sends `WM_RENDERFORMAT` again).
+pub fn may_render(opener: Option<(usize, u32)>, owner: usize, readers: Option<&[u32]>) -> bool {
+    let Some(readers) = readers else {
+        return true;
+    };
+    let Some((window, process)) = opener else {
+        return true;
+    };
+    window == owner || readers.contains(&process)
+}
+
+/// Ends the time the text of step 6 is given to the paste only — step 8 is over (решение
+/// 208.281). A promise nobody read keeps waiting for anybody who reads, as a clipboard does.
+pub fn free_the_promise() {
+    PROMISE.with(|slot| {
+        if let Some(promise) = slot.borrow_mut().as_mut() {
+            promise.readers = None;
+        }
+    });
+}
+
+/// `WM_RENDERFORMAT`: the text into the clipboard the reader holds open, and the reader noted —
+/// or, for a process the paste did not go to, nothing (решение 208.281).
+fn render_for_the_reader() {
+    let Some(promise) = PROMISE.with(|slot| slot.borrow_mut().take()) else {
+        return;
+    };
+
+    // Who holds the clipboard open now is who the system is rendering for.
+    let reader = clipboard_opener();
+
+    if !may_render(
+        reader,
+        promise.owner,
+        promise.readers.as_ref().map(Readers::as_slice),
+    ) {
+        crate::diag::record(
+            crate::diag::Operation::from_name(PASTE_TEXT_REFUSED),
+            crate::diag::OsCode::NONE,
+        );
+        PROMISE.with(|slot| *slot.borrow_mut() = Some(promise));
+        return;
+    }
+
+    match hand_over(CF_UNICODETEXT, &promise.bytes) {
+        Ok(()) => {
+            let (window, process) = reader.unwrap_or_default();
+            RENDERED.set(Some(Rendered {
+                window,
+                process,
+                after: PROMISED_AT
+                    .get()
+                    .map_or(crate::diag::Millis::NONE, crate::diag::Span::end),
+            }));
+            // `promise` is dropped here: zeroed, the text is the clipboard's now.
+        }
+        // Nobody is reading — a forged message (SEC-05): the text stays kept for the real read.
+        Err(_) => PROMISE.with(|slot| *slot.borrow_mut() = Some(promise)),
+    }
+}
+
+/// `WM_RENDERALLFORMATS`: the text onto the clipboard, if the clipboard is still this window's.
+fn render_before_the_window_goes(owner: HWND) {
+    let Some(promise) = PROMISE.with(|slot| slot.borrow_mut().take()) else {
+        return;
+    };
+
+    if let Ok(clipboard) = Clipboard::open(owner) {
+        // SAFETY: no arguments; the clipboard is open (`clipboard`), the answer is a handle.
+        let still_ours = unsafe { GetClipboardOwner() }.is_ok_and(|current| current == owner);
+        if still_ours {
+            let _ = clipboard.put(CF_UNICODETEXT, &promise.bytes);
+        }
+    }
+}
+
 /// Whether step 8 may still write — **the note to step 8 of §4.7, decision П-5**.
 ///
 /// `current` is the clipboard sequence number as it stands when the delay of step 8 has run out.
@@ -1765,6 +2507,80 @@ fn note_restore_skipped() {
     crate::diag::record(
         crate::diag::Operation::from_name("clipboard restore skipped"),
         crate::diag::OsCode::NONE,
+    );
+}
+
+/// The journal names of one press of the selection path — **stage E125, task T-125-4** (ТЗ Э125
+/// п. 6: «перевод выделения — одной строкой на нажатие: копия (дошла / нет, мс), вставка, возврат
+/// буфера, итог»). Constants, so that the dictionary test of SEC-07 can find each of them in
+/// [`crate::diag`] and none of them can be built out of anything the press carried.
+pub const PRESS_CONVERTED_RESTORED: &str = "press: copied, pasted, clipboard restored";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_CONVERTED_RESTORE_SKIPPED: &str = "press: copied, pasted, restore skipped";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_CONVERTED_RESTORE_FAILED: &str = "press: copied, pasted, restore failed";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_NO_SELECTION: &str = "press: no copy came, no selection";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_CLIPBOARD: &str = "press: refused, clipboard or chord";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_NO_TEXT: &str = "press: refused, copy holds no text";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_NO_DIRECTION: &str = "press: refused, no direction";
+/// See [`PRESS_CONVERTED_RESTORED`].
+pub const PRESS_REFUSED_NO_PLAN: &str = "press: refused, no plan";
+/// A press of the third key (FR-105, stage E124) that replaced nothing — no selection, no rule in it, or
+/// the clipboard refused. A press that replaced the signs went the road of a conversion — copy, paste,
+/// restore — and takes the names of [`PRESS_CONVERTED_RESTORED`] and its two neighbours.
+pub const PRESS_SYMBOLS_NONE: &str = "press: symbols, nothing replaced";
+/// A press of the fourth key (FR-106, stage E127) that changed nothing — no selection, no word, or the
+/// clipboard refused; a press that changed the case went the road of a conversion and takes the names of
+/// [`PRESS_CONVERTED_RESTORED`] and its two neighbours. Named at the merge of `release/2.0.0` into E125.
+pub const PRESS_CASE_NONE: &str = "press: case, nothing changed";
+
+/// The name of the line of one press: the outcome of [`run`] and what step 8 did with the
+/// snapshot, read off the two restore counters before and after the press.
+pub const fn press_name(outcome: Outcome, skips_moved: bool, failures_moved: bool) -> &'static str {
+    match outcome {
+        Outcome::Converted { .. }
+        | Outcome::SymbolsDone { replaced: true }
+        | Outcome::CaseDone { changed: true }
+            if failures_moved =>
+        {
+            PRESS_CONVERTED_RESTORE_FAILED
+        }
+        Outcome::Converted { .. }
+        | Outcome::SymbolsDone { replaced: true }
+        | Outcome::CaseDone { changed: true }
+            if skips_moved =>
+        {
+            PRESS_CONVERTED_RESTORE_SKIPPED
+        }
+        Outcome::Converted { .. }
+        | Outcome::SymbolsDone { replaced: true }
+        | Outcome::CaseDone { changed: true } => PRESS_CONVERTED_RESTORED,
+        Outcome::SymbolsDone { replaced: false } => PRESS_SYMBOLS_NONE,
+        Outcome::CaseDone { changed: false } => PRESS_CASE_NONE,
+        Outcome::NoSelection => PRESS_NO_SELECTION,
+        Outcome::Refused(Refusal::Clipboard) => PRESS_REFUSED_CLIPBOARD,
+        Outcome::Refused(Refusal::NoText) => PRESS_REFUSED_NO_TEXT,
+        Outcome::Refused(Refusal::NoDirection) => PRESS_REFUSED_NO_DIRECTION,
+        Outcome::Refused(Refusal::NoPlan) => PRESS_REFUSED_NO_PLAN,
+    }
+}
+
+/// One line of the journal per press — stage E125. `copy_wait` is how long step 3 waited for the
+/// answer to `Ctrl+C` (the change, or the timeout), timed by `diag` itself ([`crate::diag::Span`],
+/// ТЗ Э125 п. 9); the line carries that and nothing of the selection — not its length, not a
+/// character (SEC-07). UI thread, after the press and its step 8 — **the full journal only**: the
+/// ring takes the line, and only the full journal carries the ring to the disk (решение 208.265).
+fn note_press(outcome: Outcome, restores_before: (u32, u32), copy_wait: crate::diag::Millis) {
+    let skips_moved = RESTORE_SKIPS.load(Ordering::Relaxed) != restores_before.0;
+    let failures_moved = RESTORE_FAILURES.load(Ordering::Relaxed) != restores_before.1;
+    crate::diag::record_ms(
+        crate::diag::Operation::from_name(press_name(outcome, skips_moved, failures_moved)),
+        crate::diag::OsCode::NONE,
+        copy_wait,
     );
 }
 
@@ -4270,6 +5086,16 @@ struct Machine {
     restore_delay: Duration,
     /// Step 3 of FR-61, out of section 7.
     timeout: Duration,
+    /// How long step 3 waited for the answer to `Ctrl+C`, timed by `diag` — stage E125, the line
+    /// of the press.
+    copy_wait: crate::diag::Millis,
+    /// The processes the `Ctrl+V` of step 6 goes to — the window in front and its child windows
+    /// ([`foreground_readers`]), taken at step 6: only they are given the text (решение 208.281).
+    readers: Readers,
+    /// Whether the system took the chord of the paste whole — stage E125, решение 208.275: step 8
+    /// then waits for `readers` to read ([`restore_after_paste`]); otherwise step 8 is the plain
+    /// delay of [`restore_after`].
+    pasted: bool,
 }
 
 impl Path for Machine {
@@ -4293,7 +5119,12 @@ impl Path for Machine {
     }
 
     fn wait(&mut self, baseline: u32) -> Wait {
-        wait_for_change(baseline, self.timeout)
+        let span = crate::diag::Span::begin();
+        let wait = wait_for_change(baseline, self.timeout);
+        if !matches!(wait, Wait::WrongThread) {
+            self.copy_wait = span.end();
+        }
+        wait
     }
 
     fn sequence(&mut self) -> u32 {
@@ -4305,11 +5136,18 @@ impl Path for Machine {
     }
 
     fn write(&mut self, text: &str) -> Result<(), ClipboardError> {
-        write_unicode_text(self.owner, text)
+        // ⭐ Stage E125, решения 208.278, 208.281, 208.282: promised, so that step 8 hears the paste
+        // read it, and given to the window in front and its child windows only while step 8 waits
+        // — to anybody when one of them is sandboxed (the clipboard service reads for it); step 8
+        // still hears only `self.readers`, so there it waits to the ceiling.
+        self.readers = foreground_readers();
+        promise_unicode_text(self.owner, text, given_to(self.readers, is_sandboxed))
     }
 
     fn paste(&mut self) -> Dispatched {
-        crate::inject::dispatch(&paste_chord(), self.delay_ms)
+        let dispatched = crate::inject::dispatch(&paste_chord(), self.delay_ms);
+        self.pasted = chord_delivered(dispatched);
+        dispatched
     }
 
     fn select_back(&mut self, stops: usize) -> Dispatched {
@@ -4333,7 +5171,19 @@ impl Path for Machine {
         // refused, this module counts the refusals of FR-62, and there is nothing a caller could
         // do with the answer that it is not already doing. What must not happen is an early
         // return that skips this, and there is none — this is the whole body.
-        let _ = restore_after(self.owner, snapshot, self.restore_delay, answer);
+        let _ = if self.pasted && !self.readers.is_empty() {
+            restore_after_paste(
+                self.owner,
+                snapshot,
+                self.restore_delay,
+                answer,
+                self.readers.as_slice(),
+            )
+        } else {
+            restore_after(self.owner, snapshot, self.restore_delay, answer)
+        };
+        // Решение 208.281: whatever step 8 came to, the text of step 6 is no longer the paste's only.
+        free_the_promise();
     }
 
     fn reclaim_clipboard(&mut self, snapshot: &Snapshot) {
@@ -4341,6 +5191,7 @@ impl Path for Machine {
         // above; `self.restore_delay` is deliberately not read here, because the delay of step 8
         // waits for a paste that never happened on this path.
         let _ = restore(self.owner, snapshot);
+        free_the_promise();
     }
 }
 
@@ -5041,9 +5892,17 @@ pub fn handle_selection_message(hwnd: HWND, message: u32) -> Option<Outcome> {
         delay_ms: plan.delay_ms,
         restore_delay: plan.restore_delay,
         timeout: plan.timeout,
+        copy_wait: crate::diag::Millis::NONE,
+        readers: Readers::default(),
+        pasted: false,
     };
 
+    let restores_before = (
+        RESTORE_SKIPS.load(Ordering::Relaxed),
+        RESTORE_FAILURES.load(Ordering::Relaxed),
+    );
     let outcome = run(&mut machine, &plan);
+    note_press(outcome, restores_before, machine.copy_wait);
 
     match outcome {
         Outcome::Converted { .. }

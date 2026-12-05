@@ -33,7 +33,62 @@ pub struct Excuse {
 }
 
 /// **The windows excused from fitting** (208.175), each with its category and its term.
-pub const EXCUSED: &[Excuse] = &[];
+pub const EXCUSED: &[Excuse] = &[
+    // 208.281 (1): «Диагностика» keeps the two lines of «Вести журнал» the owner chose. At the factor
+    // of the table these languages have room for one line of the stand-in: in the wave the translator
+    // first shortens the same sense, where he cannot — k goes down by the instrument for that language.
+    // The narrow class takes the ordinary factor as its ceiling (208.200) — no record of its own.
+    Excuse {
+        window: "settings Diagnostics four keys",
+        class: Class::Ordinary,
+        languages: DIAGNOSTICS_ALL,
+        category: Some(Category::Wave),
+        until: "волна переводов 2.0.0 (строки 3468, 3469)",
+        decision: Some("208.281"),
+        why: "подпись «Вести журнал» в две строки (IDS_LOG_ENABLED_SUB + IDS_BLACKBOX_NOTE) не влезает при k таблицы",
+    },
+    Excuse {
+        window: "settings Diagnostics four keys",
+        class: Class::Large,
+        languages: DIAGNOSTICS_LARGE,
+        category: Some(Category::Wave),
+        until: "волна переводов 2.0.0 (строки 3468, 3469)",
+        decision: Some("208.281"),
+        why: "подпись «Вести журнал» в две строки (IDS_LOG_ENABLED_SUB + IDS_BLACKBOX_NOTE) не влезает при k таблицы",
+    },
+    // 208.281 (2): the item «Сведения о сбое» of «Что приложить?» in one line does not fit beside the
+    // long lines of that step in ka, ml, ta — the translator shortens the strings of the step; k stays.
+    Excuse {
+        window: "wizard attach crash",
+        class: Class::Ordinary,
+        languages: &["ka", "ml", "ta"],
+        category: Some(Category::Wave),
+        until: "волна переводов 2.0.0 (строки шага «Что приложить?»)",
+        decision: Some("208.281"),
+        why: "пункт «Сведения о сбое» рядом с длинными строками шага — не хватает 17 т. по высоте",
+    },
+    Excuse {
+        window: "wizard attach crash disk",
+        class: Class::Ordinary,
+        languages: &["ka"],
+        category: Some(Category::Wave),
+        until: "волна переводов 2.0.0 (строки шага «Что приложить?»)",
+        decision: Some("208.281"),
+        why: "пункт «Сведения о сбое» с журналом на диске — IDS_WIZARD_DID_NOTE не хватает 0,5 т. по высоте",
+    },
+];
+
+/// The languages whose «Диагностика» with four keys needs a factor below the table in the ordinary
+/// class (208.281, the full pass of `ui_fit` of 2026-12-05).
+const DIAGNOSTICS_ALL: &[&str] = &[
+    "uk", "es", "pl", "uz", "uz-Cyrl", "az", "kk", "sr", "hy", "be", "tt", "sq", "nb", "lt", "lv",
+    "is", "nn",
+];
+
+/// The same in the large class.
+const DIAGNOSTICS_LARGE: &[&str] = &[
+    "uk", "es", "az", "kk", "sr", "hy", "be", "tt", "nb", "lt", "lv", "nn",
+];
 
 /// The excuse of `window` at `class` in the language `tag`, if there is one.
 pub fn excused(window: &str, class: Class, tag: &str) -> Option<&'static Excuse> {
@@ -207,6 +262,25 @@ pub const UNTRANSLATED: &[Untranslated] = &[
         until: "волна перевода 2.0.0 (строки 3440…3453, Э128)",
         decision: Some("208.264"),
         why: "строки значка в трее, окна-подсказки и пункта «Раскладки…» (Э128) стоят английскими в 64 языках до волны контролёра",
+    },
+    Untranslated {
+        ids: &[
+            "IDS_CORNER_CRASH",
+            "IDS_CRASH_TITLE",
+            "IDS_CRASH_TEXT",
+            "IDS_CRASH_NOT_NOW",
+            "IDS_WIZARD_ATTACH_CRASH",
+            "IDS_WIZARD_ATTACH_CRASH_SUB",
+            "IDS_WIZARD_ATTACH_JOURNAL_DISK",
+            "IDS_WIZARD_ATTACH_FOOT_DISK",
+            "IDS_LOG_ENABLED_SUB",
+            "IDS_BLACKBOX_NOTE",
+        ],
+        languages: &[],
+        category: Some(Category::Wave),
+        until: "волна перевода 2.0.0 (строки 3460…3469, Э125)",
+        decision: Some("208.266"),
+        why: "строки окна после нештатного конца, пункта «Сведения о сбое», подписей журнала в письме и «Диагностики» (Э125) стоят английскими в 64 языках до волны контролёра",
     },
 ];
 

@@ -565,8 +565,6 @@ fn the_switches_of_the_settings_stand_in_groups_of_rows_with_their_hints() {
             .unwrap_or_else(|| panic!("the window has the state {name}"));
         format!("{:?}", window.body)
     };
-    let quoted = |id| format!("{:?}", settings::text_in(Language::Ru, id));
-
     let general = body("settings General");
     let group = general.find("Group([").expect("«Общие»: a group of rows");
     // The group ends where «Язык интерфейса» begins (its own line since 06b7c9c, not a pair).
@@ -596,8 +594,15 @@ fn the_switches_of_the_settings_stand_in_groups_of_rows_with_their_hints() {
     let at = diagnostics
         .find("Group([Toggle { id: Log")
         .expect("«Диагностика»: «Вести журнал» in a group of its own");
+    // Stage E125 (T-125-6, решения 208.266, 208.280, 208.281): the hint is what the journal holds
+    // and its limits, and the black box — two strings, one hint, no line under the frame.
+    let hint = format!(
+        "{} {}",
+        settings::text_in(Language::Ru, settings::IDS_LOG_ENABLED_SUB),
+        settings::text_in(Language::Ru, settings::IDS_BLACKBOX_NOTE)
+    );
     assert!(
-        diagnostics[at..].contains(&format!("hint: Some({})", quoted(settings::IDS_LOG_HINT))),
+        diagnostics[at..].contains(&format!("hint: Some({hint:?})")),
         "«Диагностика»: the hint of the journal"
     );
 }

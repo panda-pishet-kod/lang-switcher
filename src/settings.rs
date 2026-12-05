@@ -1898,6 +1898,35 @@ pub const IDS_CASE_WARN_TEXT: u16 = 3474;
 pub const IDS_CAPTURE_TAKEN_CASE: u16 = 3475;
 /// «Смена регистра: {0}» — the line of «Состояние» naming the fourth key in force.
 pub const IDS_STATUS_CASE_KEY: u16 = 3476;
+// ⭐ Stage E125, task T-125-6 — the window after an abnormal end, the item «Сведения о сбое» of the
+// wizard, the labels of the journal in the letter and the two lines of «Диагностика»: 3460…3469, the
+// texts of section 2 of the TZ, accepted by the owner (208.266). The row 3460… beside the row of the
+// messages of the stage (`WM_APP + 50…59`). In the 64 languages in English until the wave
+// (`tests\support\excused.rs`).
+/// «прошлый запуск» — the end of the header of the window after an abnormal end.
+pub const IDS_CORNER_CRASH: u16 = 3460;
+/// «Прошлый запуск закончился неожиданно» — its title.
+pub const IDS_CRASH_TITLE: u16 = 3461;
+/// «Lang Switcher закрылся не сам. …» — its text: what a letter would carry, and not a key.
+pub const IDS_CRASH_TEXT: u16 = 3462;
+/// «Не сейчас» — its second button, which closes it.
+pub const IDS_CRASH_NOT_NOW: u16 = 3463;
+/// «Сведения о сбое» — the box of «Что приложить?» that attaches the black box.
+pub const IDS_WIZARD_ATTACH_CRASH: u16 = 3464;
+/// «Прошлый запуск закончился не штатно: …» — the line under that box.
+pub const IDS_WIZARD_ATTACH_CRASH_SUB: u16 = 3465;
+/// «Журнал программы» — the box of the journal while the full journal is kept on the disk (208.264 (1));
+/// [`IDS_WIZARD_ATTACH_JOURNAL`] while it is not.
+pub const IDS_WIZARD_ATTACH_JOURNAL_DISK: u16 = 3466;
+/// «Журнал хранит и прошлые запуски: …» — the foot of «Что приложить?» while the full journal is
+/// kept; [`IDS_WIZARD_ATTACH_FOOT`] while it is not.
+pub const IDS_WIZARD_ATTACH_FOOT_DISK: u16 = 3467;
+/// «Только имена операций, коды ошибок и время — …» — the line under «Вести журнал»: what the full
+/// journal holds and its limits, 512 KB and 7 days. In place of [`IDS_LOG_HINT`] there.
+pub const IDS_LOG_ENABLED_SUB: u16 = 3468;
+/// «Сведения о сбоях (до 4 КБ) программа хранит всегда — …» — the second line of «Диагностика»: the
+/// black box, said openly (208.265 (1)).
+pub const IDS_BLACKBOX_NOTE: u16 = 3469;
 /// «Что нового в {0}…» — the entry of the menu a week after an update, T-119-7.
 pub const IDS_MENU_WHATSNEW: u16 = 3278;
 /// «Сообщать об обновлениях программы» — the switch of «От автора», T-119-10. The last of the block

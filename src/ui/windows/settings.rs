@@ -17,13 +17,13 @@ use crate::settings::{
     IDS_EXCLUSION_PICK, IDS_EXCLUSION_PICK_COUNT, IDS_EXCLUSION_PICK_NOTE, IDS_EXCLUSION_REMOVE,
     IDS_GROUP_DIAGNOSTICS, IDS_GROUP_EXCLUSIONS, IDS_GROUP_GENERAL, IDS_GROUP_HOTKEY,
     IDS_GROUP_LAYOUTS, IDS_HOTKEY_LABEL, IDS_HOTKEY_SET, IDS_HOTKEY_STOP, IDS_LANGUAGE_LABEL,
-    IDS_LOG_DIR_LABEL, IDS_LOG_ENABLED, IDS_LOG_HINT, IDS_LOG_OPEN, IDS_LOG_SAVE,
-    IDS_LOG_SAVE_FAILED, IDS_LOG_SAVED, IDS_MODE_CYCLE, IDS_MODE_PAIR, IDS_NEW_BADGE,
-    IDS_PAIR_SOURCE, IDS_PAIR_TARGET, IDS_SELECTION_ENABLED, IDS_SETTINGS_NOT_SAVED, IDS_SOUND,
-    IDS_THEME_DARK, IDS_THEME_LABEL, IDS_THEME_LIGHT, IDS_THEME_SYSTEM, IDS_TRANSLATION_REPORT,
-    IDS_TRAY_ICON_FLAG, IDS_TRAY_ICON_LABEL, IDS_TRAY_ICON_LETTERS, IDS_TRAY_ICON_PLAIN,
-    IDS_UPDATES_SWITCH, IDS_WRITE_TO_AUTHOR, Language, LanguageOrder, LayoutMode, LayoutRow,
-    Modifiers, Refusal, TrayIcon,
+    IDS_LOG_DIR_LABEL, IDS_LOG_ENABLED, IDS_LOG_OPEN, IDS_LOG_SAVE, IDS_LOG_SAVE_FAILED,
+    IDS_LOG_SAVED, IDS_MODE_CYCLE, IDS_MODE_PAIR, IDS_NEW_BADGE, IDS_PAIR_SOURCE, IDS_PAIR_TARGET,
+    IDS_SELECTION_ENABLED, IDS_SETTINGS_NOT_SAVED, IDS_SOUND, IDS_THEME_DARK, IDS_THEME_LABEL,
+    IDS_THEME_LIGHT, IDS_THEME_SYSTEM, IDS_TRANSLATION_REPORT, IDS_TRAY_ICON_FLAG,
+    IDS_TRAY_ICON_LABEL, IDS_TRAY_ICON_LETTERS, IDS_TRAY_ICON_PLAIN, IDS_UPDATES_SWITCH,
+    IDS_WRITE_TO_AUTHOR, Language, LanguageOrder, LayoutMode, LayoutRow, Modifiers, Refusal,
+    TrayIcon,
 };
 use crate::settings::{
     IDS_AUTOSTART_PRESENT, IDS_CYCLE_ARROW, IDS_SECTION_DIAGNOSTICS_SUB,
@@ -1085,11 +1085,20 @@ impl Settings {
             IDS_LOG_SAVE
         };
         let mut nodes = vec![
-            // «Вести журнал» in a frame, what the journal holds under it (208.209, AUDIT-180 Н10).
+            // «Вести журнал» in a frame, what the journal holds under it (208.209, AUDIT-180 Н10) —
+            // and since stage E125 (T-125-6, 208.266) its limits and, the next sentence of the same
+            // hint, the black box, which is kept whatever the switch says (208.265 (1)). One hint and
+            // not a line under the frame: «Диагностика» did not fit 900 × 540 with the second line
+            // (208.280 — the texts shortened, the type left alone). Two strings, so that a
+            // translation keeps the two sentences apart.
             Node::Group(vec![Node::Toggle {
                 id: Id::Log,
                 label: self.line(IDS_LOG_ENABLED),
-                hint: Some(self.line(IDS_LOG_HINT)),
+                hint: Some(format!(
+                    "{} {}",
+                    self.line(settings::IDS_LOG_ENABLED_SUB),
+                    self.line(settings::IDS_BLACKBOX_NOTE)
+                )),
                 on: self.config.diagnostics.log_enabled,
                 badge: None,
             }]),

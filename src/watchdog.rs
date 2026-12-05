@@ -372,7 +372,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RegisterDeviceNotificationW, SetTimer, UnregisterDeviceNotification, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_APP, WM_DEVICECHANGE, WM_INPUT, WM_INPUT_DEVICE_CHANGE,
     WM_POWERBROADCAST, WM_TIMER, WM_WTSSESSION_CHANGE, WTS_CONSOLE_DISCONNECT,
-    WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
+    WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error as WinError, GUID, PCWSTR, Result as WinResult};
 
@@ -3336,6 +3336,7 @@ pub fn reinstall_hook(notify: HWND, reason: Reason) -> bool {
             MAX_GAP_US.fetch_max(gap_us, Ordering::Relaxed);
             LAST_REASON.store(reason as u32, Ordering::Relaxed);
             RECOVERIES.fetch_add(1, Ordering::Relaxed);
+            note_reinstall(reason, believed_installed && !silently_removed);
             true
         }
         Err(error) => {
@@ -3346,6 +3347,74 @@ pub fn reinstall_hook(notify: HWND, reason: Reason) -> bool {
             false
         }
     }
+}
+
+/// `PBT_APMSUSPEND` — the machine goes to sleep or hibernates.
+const PBT_SUSPEND: u32 = 0x0004;
+/// `PBT_APMRESUMESUSPEND` — the machine came back by a person's hand.
+const PBT_RESUME_BY_USER: u32 = 0x0007;
+
+/// The journal line of a power broadcast — **stage E125, task T-125-4** — and, before a sleep,
+/// the full journal brought up to date ([`crate::diag::disk::on_suspend`]). The black box takes
+/// the mark and writes it at once (решение 208.265: сон, гибернация, пробуждение — always).
+/// Other power events (battery, the display) are not the program's business and say nothing.
+fn note_power(event: u32) {
+    let name = match event {
+        PBT_SUSPEND => crate::diag::blackbox::Mark::Suspend,
+        PBT_RESUME_BY_USER => crate::diag::blackbox::Mark::ResumeByUser,
+        code if code == PBT_APMRESUMEAUTOMATIC => crate::diag::blackbox::Mark::ResumeAutomatic,
+        _ => return,
+    };
+    crate::diag::record(
+        crate::diag::Operation::from_name(name.name()),
+        crate::diag::OsCode::NONE,
+    );
+
+    if event == PBT_SUSPEND
+        && let Some(folder) = crate::diag::log_dir()
+        && let Err(error) = crate::diag::disk::on_suspend(&folder)
+    {
+        crate::diag::record_write_refused(&error);
+    }
+    if let Err(error) = crate::diag::blackbox::note_and_write(name) {
+        crate::diag::record_write_refused(&error);
+    }
+}
+
+/// The journal line of a lock or an unlock of the session — stage E125, task T-125-4.
+fn note_session(event: u32) {
+    let name = match event {
+        code if code == WTS_SESSION_LOCK => crate::diag::SESSION_LOCKED,
+        code if code == WTS_SESSION_UNLOCK => crate::diag::SESSION_UNLOCKED,
+        _ => return,
+    };
+    crate::diag::record(
+        crate::diag::Operation::from_name(name),
+        crate::diag::OsCode::NONE,
+    );
+}
+
+/// The journal line of a reinstallation of the hook — stage E125, task T-125-4 («переустановка
+/// хука сторожем и её причина»). The routine tick of the liveness timer puts back a hook that was
+/// there all along twice a minute, and a line for each would be three thousand lines a day of
+/// nothing; so the tick says something only when the hook it found was gone (`routine` false).
+///
+/// The black box takes the same mark — on this thread, the input thread, atomics only — and the UI
+/// thread is asked to write it (`app::WM_APP_BLACK_BOX`, section 6.1).
+fn note_reinstall(reason: Reason, routine: bool) {
+    let name = match reason {
+        Reason::DesktopSwitch => crate::diag::blackbox::Mark::HookDesktopSwitch,
+        Reason::SessionChange => crate::diag::blackbox::Mark::HookSessionChange,
+        Reason::PowerResume => crate::diag::blackbox::Mark::HookPowerResume,
+        Reason::Timer | Reason::None if !routine => crate::diag::blackbox::Mark::HookWasGone,
+        Reason::Timer | Reason::None => return,
+    };
+    crate::diag::record(
+        crate::diag::Operation::from_name(name.name()),
+        crate::diag::OsCode::NONE,
+    );
+    crate::diag::blackbox::note(name);
+    crate::app::ask_ui_to_write_black_box();
 }
 
 /// The window-procedure entry point of the watchdog, called by `app::window_proc`.
@@ -3378,6 +3447,11 @@ pub fn handle_watchdog_message(window: HWND, message: u32, wparam: WPARAM) -> Op
         // section 3.2. The `PBT_APM*` notifications arrive at every top-level window without any
         // registration at all.
         WM_POWERBROADCAST if is_ui_window(window) => {
+            // Stage E125, task T-125-4: the journal says when the machine went to sleep and when it
+            // came back, and before a sleep the journal on the disk takes everything the ring holds
+            // (ТЗ Э125 п. 4) — the UI thread, the only one allowed a file (section 6.1).
+            note_power(wparam.0 as u32);
+
             if wparam.0 as u32 == PBT_APMRESUMEAUTOMATIC {
                 POWER_RESUMES.fetch_add(1, Ordering::Relaxed);
                 request_rehook(Reason::PowerResume);
@@ -3410,6 +3484,7 @@ pub fn handle_watchdog_message(window: HWND, message: u32, wparam: WPARAM) -> Op
         // and against each of the others is written out there.
         WM_WTSSESSION_CHANGE if is_ui_window(window) => {
             SESSION_CHANGES.fetch_add(1, Ordering::Relaxed);
+            note_session(wparam.0 as u32);
             request_rehook(Reason::SessionChange);
 
             // **Defect E, task T-10-13.** Position 19 of the acceptance matrix — lock, unlock,
