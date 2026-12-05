@@ -969,6 +969,13 @@ static OPERATIONS: &[(&str, Kind)] = &[
     (crate::selection::PASTE_READ_NOT_SEEN, Kind::Selection),
     // The merge of `release/2.0.0` into E125: a press of the fourth key of E127 that changed nothing.
     (crate::selection::PRESS_CASE_NONE, Kind::Selection),
+    // Stage E125, решение 208.278: step 8 heard the paste read the promised text (with the
+    // milliseconds from step 6), or another process asked for it first. Names only (SEC-07).
+    (crate::selection::PASTE_READ_SIGNALLED, Kind::Selection),
+    (crate::selection::PASTE_READ_ELSEWHERE, Kind::Selection),
+    // Решение 208.281: a request for the promised text by a process the paste did not go to,
+    // refused. A name only — neither the process nor the text (SEC-07).
+    (crate::selection::PASTE_TEXT_REFUSED, Kind::Selection),
 ];
 
 /// The vocabulary of the debug channel — **finding Н43, task T-41-11**.

@@ -565,8 +565,6 @@ fn the_switches_of_the_settings_stand_in_groups_of_rows_with_their_hints() {
             .unwrap_or_else(|| panic!("the window has the state {name}"));
         format!("{:?}", window.body)
     };
-    let quoted = |id| format!("{:?}", settings::text_in(Language::Ru, id));
-
     let general = body("settings General");
     let group = general.find("Group([").expect("«Общие»: a group of rows");
     // The group ends where «Язык интерфейса» begins (its own line since 06b7c9c, not a pair).
