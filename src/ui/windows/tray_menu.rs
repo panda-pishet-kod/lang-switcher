@@ -15,8 +15,8 @@ use crate::settings::{
 };
 use crate::theme::ThemeSetting;
 use crate::tray::{
-    self, CMD_ABOUT, CMD_AUTOSTART, CMD_EXIT, CMD_SETTINGS, CMD_TOGGLE, CMD_UNREAD, CMD_UPDATE,
-    CMD_WHATSNEW, CMD_WRITE, Menu, MenuEntry, MenuNow, Pending,
+    self, CMD_ABOUT, CMD_AUTOSTART, CMD_EXIT, CMD_LAYOUTS, CMD_SETTINGS, CMD_TOGGLE, CMD_UNREAD,
+    CMD_UPDATE, CMD_WHATSNEW, CMD_WRITE, Menu, MenuEntry, MenuNow, Pending,
 };
 use crate::ui::host::{self, Content, Reply};
 use crate::ui::scene::{Event, MenuState, Node, Trailing, Window, WindowKind};
@@ -29,6 +29,8 @@ pub enum Id {
     Update,
     WhatsNew,
     Toggle,
+    /// «Раскладки…» — the list of layouts (T-128-5).
+    Layouts,
     Settings,
     Autostart,
     Write,
@@ -46,6 +48,7 @@ impl Id {
             CMD_UPDATE => Self::Update,
             CMD_WHATSNEW => Self::WhatsNew,
             CMD_TOGGLE => Self::Toggle,
+            CMD_LAYOUTS => Self::Layouts,
             CMD_SETTINGS => Self::Settings,
             CMD_AUTOSTART => Self::Autostart,
             CMD_WRITE => Self::Write,
@@ -62,6 +65,7 @@ impl Id {
             Self::Update => CMD_UPDATE,
             Self::WhatsNew => CMD_WHATSNEW,
             Self::Toggle => CMD_TOGGLE,
+            Self::Layouts => CMD_LAYOUTS,
             Self::Settings => CMD_SETTINGS,
             Self::Autostart => CMD_AUTOSTART,
             Self::Write => CMD_WRITE,
@@ -136,6 +140,7 @@ impl Content for TrayMenu {
                 Id::WhatsNew => "star",
                 Id::Toggle if self.now.enabled => "pause",
                 Id::Toggle => "play",
+                Id::Layouts => "keyboard",
                 Id::Settings => "gear",
                 Id::Autostart => "boot",
                 Id::Write => "pen",

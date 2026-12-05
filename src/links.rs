@@ -241,28 +241,33 @@ pub fn feedback_url(language: Language) -> &'static str {
     /// ⭐ **FR-105, stage E124 (208.259 п. 2)** — the fourth address of a row: the page «Какие знаки
     /// заменяются», `/xx/langswitcher/docs/symbols/?lang=xx` ([`symbols_url`]), made by the window of
     /// the site for the same languages as the page of the flag. Until it is out — 404; no test asks.
-    const OWN_PAGES: [(Language, &str, &str, &str, &str); 21] = [
-        (Language::Uk, "https://panda-pishet-kod.dev/uk/langswitcher/download/?lang=uk", "https://panda-pishet-kod.dev/uk/langswitcher/?lang=uk", "https://panda-pishet-kod.dev/uk/langswitcher/docs/flag/?lang=uk", "https://panda-pishet-kod.dev/uk/langswitcher/docs/symbols/?lang=uk"),
-        (Language::De, "https://panda-pishet-kod.dev/de/langswitcher/download/?lang=de", "https://panda-pishet-kod.dev/de/langswitcher/?lang=de", "https://panda-pishet-kod.dev/de/langswitcher/docs/flag/?lang=de", "https://panda-pishet-kod.dev/de/langswitcher/docs/symbols/?lang=de"),
-        (Language::Fr, "https://panda-pishet-kod.dev/fr/langswitcher/download/?lang=fr", "https://panda-pishet-kod.dev/fr/langswitcher/?lang=fr", "https://panda-pishet-kod.dev/fr/langswitcher/docs/flag/?lang=fr", "https://panda-pishet-kod.dev/fr/langswitcher/docs/symbols/?lang=fr"),
-        (Language::Pt, "https://panda-pishet-kod.dev/pt/langswitcher/download/?lang=pt", "https://panda-pishet-kod.dev/pt/langswitcher/?lang=pt", "https://panda-pishet-kod.dev/pt/langswitcher/docs/flag/?lang=pt", "https://panda-pishet-kod.dev/pt/langswitcher/docs/symbols/?lang=pt"),
-        (Language::It, "https://panda-pishet-kod.dev/it/langswitcher/download/?lang=it", "https://panda-pishet-kod.dev/it/langswitcher/?lang=it", "https://panda-pishet-kod.dev/it/langswitcher/docs/flag/?lang=it", "https://panda-pishet-kod.dev/it/langswitcher/docs/symbols/?lang=it"),
-        (Language::Pl, "https://panda-pishet-kod.dev/pl/langswitcher/download/?lang=pl", "https://panda-pishet-kod.dev/pl/langswitcher/?lang=pl", "https://panda-pishet-kod.dev/pl/langswitcher/docs/flag/?lang=pl", "https://panda-pishet-kod.dev/pl/langswitcher/docs/symbols/?lang=pl"),
-        (Language::Cs, "https://panda-pishet-kod.dev/cs/langswitcher/download/?lang=cs", "https://panda-pishet-kod.dev/cs/langswitcher/?lang=cs", "https://panda-pishet-kod.dev/cs/langswitcher/docs/flag/?lang=cs", "https://panda-pishet-kod.dev/cs/langswitcher/docs/symbols/?lang=cs"),
-        (Language::Tr, "https://panda-pishet-kod.dev/tr/langswitcher/download/?lang=tr", "https://panda-pishet-kod.dev/tr/langswitcher/?lang=tr", "https://panda-pishet-kod.dev/tr/langswitcher/docs/flag/?lang=tr", "https://panda-pishet-kod.dev/tr/langswitcher/docs/symbols/?lang=tr"),
-        (Language::El, "https://panda-pishet-kod.dev/el/langswitcher/download/?lang=el", "https://panda-pishet-kod.dev/el/langswitcher/?lang=el", "https://panda-pishet-kod.dev/el/langswitcher/docs/flag/?lang=el", "https://panda-pishet-kod.dev/el/langswitcher/docs/symbols/?lang=el"),
-        (Language::He, "https://panda-pishet-kod.dev/he/langswitcher/download/?lang=he", "https://panda-pishet-kod.dev/he/langswitcher/?lang=he", "https://panda-pishet-kod.dev/he/langswitcher/docs/flag/?lang=he", "https://panda-pishet-kod.dev/he/langswitcher/docs/symbols/?lang=he"),
-        (Language::Ar, "https://panda-pishet-kod.dev/ar/langswitcher/download/?lang=ar", "https://panda-pishet-kod.dev/ar/langswitcher/?lang=ar", "https://panda-pishet-kod.dev/ar/langswitcher/docs/flag/?lang=ar", "https://panda-pishet-kod.dev/ar/langswitcher/docs/symbols/?lang=ar"),
-        (Language::Fa, "https://panda-pishet-kod.dev/fa/langswitcher/download/?lang=fa", "https://panda-pishet-kod.dev/fa/langswitcher/?lang=fa", "https://panda-pishet-kod.dev/fa/langswitcher/docs/flag/?lang=fa", "https://panda-pishet-kod.dev/fa/langswitcher/docs/symbols/?lang=fa"),
-        (Language::Th, "https://panda-pishet-kod.dev/th/langswitcher/download/?lang=th", "https://panda-pishet-kod.dev/th/langswitcher/?lang=th", "https://panda-pishet-kod.dev/th/langswitcher/docs/flag/?lang=th", "https://panda-pishet-kod.dev/th/langswitcher/docs/symbols/?lang=th"),
-        (Language::Az, "https://panda-pishet-kod.dev/az/langswitcher/download/?lang=az", "https://panda-pishet-kod.dev/az/langswitcher/?lang=az", "https://panda-pishet-kod.dev/az/langswitcher/docs/flag/?lang=az", "https://panda-pishet-kod.dev/az/langswitcher/docs/symbols/?lang=az"),
-        (Language::Sr, "https://panda-pishet-kod.dev/sr/langswitcher/download/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/flag/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/symbols/?lang=sr"),
-        (Language::SrLatn, "https://panda-pishet-kod.dev/sr/langswitcher/download/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/flag/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/symbols/?lang=sr"),
-        (Language::Bg, "https://panda-pishet-kod.dev/bg/langswitcher/download/?lang=bg", "https://panda-pishet-kod.dev/bg/langswitcher/?lang=bg", "https://panda-pishet-kod.dev/bg/langswitcher/docs/flag/?lang=bg", "https://panda-pishet-kod.dev/bg/langswitcher/docs/symbols/?lang=bg"),
-        (Language::Nl, "https://panda-pishet-kod.dev/nl/langswitcher/download/?lang=nl", "https://panda-pishet-kod.dev/nl/langswitcher/?lang=nl", "https://panda-pishet-kod.dev/nl/langswitcher/docs/flag/?lang=nl", "https://panda-pishet-kod.dev/nl/langswitcher/docs/symbols/?lang=nl"),
-        (Language::Hu, "https://panda-pishet-kod.dev/hu/langswitcher/download/?lang=hu", "https://panda-pishet-kod.dev/hu/langswitcher/?lang=hu", "https://panda-pishet-kod.dev/hu/langswitcher/docs/flag/?lang=hu", "https://panda-pishet-kod.dev/hu/langswitcher/docs/symbols/?lang=hu"),
-        (Language::Sv, "https://panda-pishet-kod.dev/sv/langswitcher/download/?lang=sv", "https://panda-pishet-kod.dev/sv/langswitcher/?lang=sv", "https://panda-pishet-kod.dev/sv/langswitcher/docs/flag/?lang=sv", "https://panda-pishet-kod.dev/sv/langswitcher/docs/symbols/?lang=sv"),
-        (Language::Sk, "https://panda-pishet-kod.dev/sk/langswitcher/download/?lang=sk", "https://panda-pishet-kod.dev/sk/langswitcher/?lang=sk", "https://panda-pishet-kod.dev/sk/langswitcher/docs/flag/?lang=sk", "https://panda-pishet-kod.dev/sk/langswitcher/docs/symbols/?lang=sk"),
+    ///
+    /// ⭐ **Stage E128, T-128-4 (208.267)** — the fifth address of a row: the page «Как скрыть РУС/ENG»,
+    /// `/xx/langswitcher/docs/hide-indicator/?lang=xx` ([`hide_indicator_url`]), the target of the button
+    /// of the hint on Windows 11, made by the window of the site for the same languages. Until it is
+    /// out — 404; no test asks.
+    const OWN_PAGES: [(Language, &str, &str, &str, &str, &str); 21] = [
+        (Language::Uk, "https://panda-pishet-kod.dev/uk/langswitcher/download/?lang=uk", "https://panda-pishet-kod.dev/uk/langswitcher/?lang=uk", "https://panda-pishet-kod.dev/uk/langswitcher/docs/flag/?lang=uk", "https://panda-pishet-kod.dev/uk/langswitcher/docs/symbols/?lang=uk", "https://panda-pishet-kod.dev/uk/langswitcher/docs/hide-indicator/?lang=uk"),
+        (Language::De, "https://panda-pishet-kod.dev/de/langswitcher/download/?lang=de", "https://panda-pishet-kod.dev/de/langswitcher/?lang=de", "https://panda-pishet-kod.dev/de/langswitcher/docs/flag/?lang=de", "https://panda-pishet-kod.dev/de/langswitcher/docs/symbols/?lang=de", "https://panda-pishet-kod.dev/de/langswitcher/docs/hide-indicator/?lang=de"),
+        (Language::Fr, "https://panda-pishet-kod.dev/fr/langswitcher/download/?lang=fr", "https://panda-pishet-kod.dev/fr/langswitcher/?lang=fr", "https://panda-pishet-kod.dev/fr/langswitcher/docs/flag/?lang=fr", "https://panda-pishet-kod.dev/fr/langswitcher/docs/symbols/?lang=fr", "https://panda-pishet-kod.dev/fr/langswitcher/docs/hide-indicator/?lang=fr"),
+        (Language::Pt, "https://panda-pishet-kod.dev/pt/langswitcher/download/?lang=pt", "https://panda-pishet-kod.dev/pt/langswitcher/?lang=pt", "https://panda-pishet-kod.dev/pt/langswitcher/docs/flag/?lang=pt", "https://panda-pishet-kod.dev/pt/langswitcher/docs/symbols/?lang=pt", "https://panda-pishet-kod.dev/pt/langswitcher/docs/hide-indicator/?lang=pt"),
+        (Language::It, "https://panda-pishet-kod.dev/it/langswitcher/download/?lang=it", "https://panda-pishet-kod.dev/it/langswitcher/?lang=it", "https://panda-pishet-kod.dev/it/langswitcher/docs/flag/?lang=it", "https://panda-pishet-kod.dev/it/langswitcher/docs/symbols/?lang=it", "https://panda-pishet-kod.dev/it/langswitcher/docs/hide-indicator/?lang=it"),
+        (Language::Pl, "https://panda-pishet-kod.dev/pl/langswitcher/download/?lang=pl", "https://panda-pishet-kod.dev/pl/langswitcher/?lang=pl", "https://panda-pishet-kod.dev/pl/langswitcher/docs/flag/?lang=pl", "https://panda-pishet-kod.dev/pl/langswitcher/docs/symbols/?lang=pl", "https://panda-pishet-kod.dev/pl/langswitcher/docs/hide-indicator/?lang=pl"),
+        (Language::Cs, "https://panda-pishet-kod.dev/cs/langswitcher/download/?lang=cs", "https://panda-pishet-kod.dev/cs/langswitcher/?lang=cs", "https://panda-pishet-kod.dev/cs/langswitcher/docs/flag/?lang=cs", "https://panda-pishet-kod.dev/cs/langswitcher/docs/symbols/?lang=cs", "https://panda-pishet-kod.dev/cs/langswitcher/docs/hide-indicator/?lang=cs"),
+        (Language::Tr, "https://panda-pishet-kod.dev/tr/langswitcher/download/?lang=tr", "https://panda-pishet-kod.dev/tr/langswitcher/?lang=tr", "https://panda-pishet-kod.dev/tr/langswitcher/docs/flag/?lang=tr", "https://panda-pishet-kod.dev/tr/langswitcher/docs/symbols/?lang=tr", "https://panda-pishet-kod.dev/tr/langswitcher/docs/hide-indicator/?lang=tr"),
+        (Language::El, "https://panda-pishet-kod.dev/el/langswitcher/download/?lang=el", "https://panda-pishet-kod.dev/el/langswitcher/?lang=el", "https://panda-pishet-kod.dev/el/langswitcher/docs/flag/?lang=el", "https://panda-pishet-kod.dev/el/langswitcher/docs/symbols/?lang=el", "https://panda-pishet-kod.dev/el/langswitcher/docs/hide-indicator/?lang=el"),
+        (Language::He, "https://panda-pishet-kod.dev/he/langswitcher/download/?lang=he", "https://panda-pishet-kod.dev/he/langswitcher/?lang=he", "https://panda-pishet-kod.dev/he/langswitcher/docs/flag/?lang=he", "https://panda-pishet-kod.dev/he/langswitcher/docs/symbols/?lang=he", "https://panda-pishet-kod.dev/he/langswitcher/docs/hide-indicator/?lang=he"),
+        (Language::Ar, "https://panda-pishet-kod.dev/ar/langswitcher/download/?lang=ar", "https://panda-pishet-kod.dev/ar/langswitcher/?lang=ar", "https://panda-pishet-kod.dev/ar/langswitcher/docs/flag/?lang=ar", "https://panda-pishet-kod.dev/ar/langswitcher/docs/symbols/?lang=ar", "https://panda-pishet-kod.dev/ar/langswitcher/docs/hide-indicator/?lang=ar"),
+        (Language::Fa, "https://panda-pishet-kod.dev/fa/langswitcher/download/?lang=fa", "https://panda-pishet-kod.dev/fa/langswitcher/?lang=fa", "https://panda-pishet-kod.dev/fa/langswitcher/docs/flag/?lang=fa", "https://panda-pishet-kod.dev/fa/langswitcher/docs/symbols/?lang=fa", "https://panda-pishet-kod.dev/fa/langswitcher/docs/hide-indicator/?lang=fa"),
+        (Language::Th, "https://panda-pishet-kod.dev/th/langswitcher/download/?lang=th", "https://panda-pishet-kod.dev/th/langswitcher/?lang=th", "https://panda-pishet-kod.dev/th/langswitcher/docs/flag/?lang=th", "https://panda-pishet-kod.dev/th/langswitcher/docs/symbols/?lang=th", "https://panda-pishet-kod.dev/th/langswitcher/docs/hide-indicator/?lang=th"),
+        (Language::Az, "https://panda-pishet-kod.dev/az/langswitcher/download/?lang=az", "https://panda-pishet-kod.dev/az/langswitcher/?lang=az", "https://panda-pishet-kod.dev/az/langswitcher/docs/flag/?lang=az", "https://panda-pishet-kod.dev/az/langswitcher/docs/symbols/?lang=az", "https://panda-pishet-kod.dev/az/langswitcher/docs/hide-indicator/?lang=az"),
+        (Language::Sr, "https://panda-pishet-kod.dev/sr/langswitcher/download/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/flag/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/symbols/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/hide-indicator/?lang=sr"),
+        (Language::SrLatn, "https://panda-pishet-kod.dev/sr/langswitcher/download/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/flag/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/symbols/?lang=sr", "https://panda-pishet-kod.dev/sr/langswitcher/docs/hide-indicator/?lang=sr"),
+        (Language::Bg, "https://panda-pishet-kod.dev/bg/langswitcher/download/?lang=bg", "https://panda-pishet-kod.dev/bg/langswitcher/?lang=bg", "https://panda-pishet-kod.dev/bg/langswitcher/docs/flag/?lang=bg", "https://panda-pishet-kod.dev/bg/langswitcher/docs/symbols/?lang=bg", "https://panda-pishet-kod.dev/bg/langswitcher/docs/hide-indicator/?lang=bg"),
+        (Language::Nl, "https://panda-pishet-kod.dev/nl/langswitcher/download/?lang=nl", "https://panda-pishet-kod.dev/nl/langswitcher/?lang=nl", "https://panda-pishet-kod.dev/nl/langswitcher/docs/flag/?lang=nl", "https://panda-pishet-kod.dev/nl/langswitcher/docs/symbols/?lang=nl", "https://panda-pishet-kod.dev/nl/langswitcher/docs/hide-indicator/?lang=nl"),
+        (Language::Hu, "https://panda-pishet-kod.dev/hu/langswitcher/download/?lang=hu", "https://panda-pishet-kod.dev/hu/langswitcher/?lang=hu", "https://panda-pishet-kod.dev/hu/langswitcher/docs/flag/?lang=hu", "https://panda-pishet-kod.dev/hu/langswitcher/docs/symbols/?lang=hu", "https://panda-pishet-kod.dev/hu/langswitcher/docs/hide-indicator/?lang=hu"),
+        (Language::Sv, "https://panda-pishet-kod.dev/sv/langswitcher/download/?lang=sv", "https://panda-pishet-kod.dev/sv/langswitcher/?lang=sv", "https://panda-pishet-kod.dev/sv/langswitcher/docs/flag/?lang=sv", "https://panda-pishet-kod.dev/sv/langswitcher/docs/symbols/?lang=sv", "https://panda-pishet-kod.dev/sv/langswitcher/docs/hide-indicator/?lang=sv"),
+        (Language::Sk, "https://panda-pishet-kod.dev/sk/langswitcher/download/?lang=sk", "https://panda-pishet-kod.dev/sk/langswitcher/?lang=sk", "https://panda-pishet-kod.dev/sk/langswitcher/docs/flag/?lang=sk", "https://panda-pishet-kod.dev/sk/langswitcher/docs/symbols/?lang=sk", "https://panda-pishet-kod.dev/sk/langswitcher/docs/hide-indicator/?lang=sk"),
     ];
 
 /// The row of [`OWN_PAGES`] for this language, if it has one.
@@ -274,11 +279,12 @@ fn own_pages(
     &'static str,
     &'static str,
     &'static str,
+    &'static str,
 )> {
     OWN_PAGES
         .iter()
         .copied()
-        .find(|(own, _, _, _, _)| *own == language)
+        .find(|(own, _, _, _, _, _)| *own == language)
 }
 
 /// The support page — FR-103, one link and no payment details of any kind in the program
@@ -321,7 +327,7 @@ pub const DOWNLOAD_URL_EN: &str = "https://panda-pishet-kod.dev/en/langswitcher/
 /// site that does not read the mark yet simply ignores it.
 pub fn download_url(language: Language) -> &'static str {
     match own_pages(language) {
-        Some((_, download, _, _, _)) => download,
+        Some((_, download, _, _, _, _)) => download,
         None if reads_the_russian_pages(language) => DOWNLOAD_URL,
         None => DOWNLOAD_URL_EN,
     }
@@ -347,7 +353,7 @@ pub const PROGRAM_URL_EN: &str = "https://panda-pishet-kod.dev/en/langswitcher/?
 /// mark of the language is there for the reason [`download_url`] gives.
 pub fn program_url(language: Language) -> &'static str {
     match own_pages(language) {
-        Some((_, _, program, _, _)) => program,
+        Some((_, _, program, _, _, _)) => program,
         None if reads_the_russian_pages(language) => PROGRAM_URL,
         None => PROGRAM_URL_EN,
     }
@@ -366,7 +372,7 @@ pub const FLAG_URL_EN: &str = "https://panda-pishet-kod.dev/en/langswitcher/docs
 /// «Обновлено» (Z12).
 pub fn flag_url(language: Language) -> &'static str {
     match own_pages(language) {
-        Some((_, _, _, flag, _)) => flag,
+        Some((_, _, _, flag, _, _)) => flag,
         None if reads_the_russian_pages(language) => FLAG_URL,
         None => FLAG_URL_EN,
     }
@@ -385,9 +391,31 @@ pub const SYMBOLS_URL_EN: &str =
 /// fifth address), or else the side of решение 181.33, by the rule of [`flag_url`] (FR-105).
 pub fn symbols_url(language: Language) -> &'static str {
     match own_pages(language) {
-        Some((_, _, _, _, symbols)) => symbols,
+        Some((_, _, _, _, symbols, _)) => symbols,
         None if reads_the_russian_pages(language) => SYMBOLS_URL,
         None => SYMBOLS_URL_EN,
+    }
+}
+
+/// ⭐ The page «Как скрыть РУС/ENG» — stage E128, T-128-4 (208.267): Windows 11 has no page of its
+/// settings a step or two from the switch of the indicator of the language, so the button of the hint
+/// opens the instruction of the site; the Russian side, marked `?lang=ru`. Made by the window of the
+/// site.
+pub const HIDE_INDICATOR_URL: &str =
+    "https://panda-pishet-kod.dev/langswitcher/docs/hide-indicator/?lang=ru";
+
+/// The English page «How to hide ENG» — the pair of [`HIDE_INDICATOR_URL`] under `/en/`, marked
+/// `?lang=en`.
+pub const HIDE_INDICATOR_URL_EN: &str =
+    "https://panda-pishet-kod.dev/en/langswitcher/docs/hide-indicator/?lang=en";
+
+/// **The page «Как скрыть РУС/ENG» in the language a person reads the program in** — [`OWN_PAGES`]
+/// (its sixth address), or else the side of решение 181.33, by the rule of [`flag_url`] (T-128-4).
+pub fn hide_indicator_url(language: Language) -> &'static str {
+    match own_pages(language) {
+        Some((_, _, _, _, _, hide)) => hide,
+        None if reads_the_russian_pages(language) => HIDE_INDICATOR_URL,
+        None => HIDE_INDICATOR_URL_EN,
     }
 }
 
@@ -507,12 +535,14 @@ fn allowed_hosts() -> impl Iterator<Item = &'static str> {
             FLAG_URL_EN,
             SYMBOLS_URL,
             SYMBOLS_URL_EN,
+            HIDE_INDICATOR_URL,
+            HIDE_INDICATOR_URL_EN,
         ])
         .chain(
             OWN_PAGES
                 .iter()
-                .flat_map(|(_, download, program, flag, symbols)| {
-                    [*download, *program, *flag, *symbols]
+                .flat_map(|(_, download, program, flag, symbols, hide)| {
+                    [*download, *program, *flag, *symbols, *hide]
                 }),
         )
         .filter_map(host_of)

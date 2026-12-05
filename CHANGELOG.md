@@ -15,6 +15,15 @@ page. Dates are the days the releases were published (UTC).
   alone without a sound; a classic console and the windows of AnyDesk and RustDesk cannot take the symbols — the
   press knocks and changes nothing; Windows Terminal takes them. All 30 symbols — on the page «Which symbols are
   replaced» of the author's site, linked under the group. No new network request.
+- Change case: a fourth hotkey, «Change case», off by default, under «Replace symbols» in «Extra keys» and
+  turned on through the same kind of warning. Each press moves the selected text, or the last word typed,
+  one step round a circle: ALL CAPS → all lowercase → Sentence case → as it was. A step that changes nothing
+  is skipped; the changed selection stays selected, so the circle goes on with the next press; typing or a
+  click starts a new circle. Letters are changed by the defaults of Unicode, one for one (`ß`, `İ` stay);
+  the layout is not switched. Not where the replacement of symbols is not: a password field, «Exceptions»,
+  a classic console, AnyDesk and RustDesk. No new network request.
+- The replacement of symbols and the change of case work in the program's own text fields too («Write to the
+  author», «Manually» of the exclusions) — right in the field, without the clipboard, as the hotkey does there.
 - In the program's own text fields — «Write to the author» and «Manually» of the exclusions — the hotkey fixes the
   word typed and the selected text right in the field, without the clipboard: a second press gives the word back, and
   the layout switches as anywhere else. Before, the selected text there was never converted, and the word typed only
@@ -23,6 +32,17 @@ page. Dates are the days the releases were published (UTC).
   what was typed stays while the window is open — the text of the appeal you edited too, unless you changed the
   answers it was made of. Tab goes through the fields of the step, then «Back», «Next» («Send»), and «Cancel» last;
   the buttons stay where they were.
+- The tray icon: «Tray icon: Standard | Flag | Letters» in «General» takes the place of the tick «Layout flag in
+  the tray». «Letters» shows two letters of the current layout's language (RU, EN) on a small plate, dark on a light
+  taskbar and light on a dark one — for every layout, with a flag or without. A file of 1.9.0 is read as it was: the
+  tick on is the flag, off the program's icon.
+- A left click on the tray icon opens the list of keyboard layouts of Windows whatever the icon, not only the flag;
+  the menu of the icon has «Layouts…» for the same list. Enter and Space on the icon still open the menu.
+- The small window by the tray now comes every time «Flag» or «Letters» is chosen, not only once and not only while
+  the icon is under ^, and it no longer goes by itself when the icon is put on the taskbar — it waits for «Got it» or
+  ✕. It has a word on the language indicator of Windows (ENG by the clock), which now shows the same thing twice, and
+  a button «How to hide ENG»: on Windows 10 it opens the page «System icons» of Windows, on Windows 11 the
+  instruction on the author's site. The program itself does not change that setting of Windows.
 - Crash details, always: a small file (at most 4 KB) remembers when the program started, its last sign of life,
   sleep and wake-up, the hook put back and, after a crash, where it happened — never a key. If the previous run ended
   unexpectedly, a window in the corner says so and offers «Write to the author…» with the crash details attached; a

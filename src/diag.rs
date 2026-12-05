@@ -931,6 +931,11 @@ static OPERATIONS: &[(&str, Kind)] = &[
     // press was answered with the tone of a refusal. Recorded by `inject::on_replace_key`. A fact and
     // no value — not the rule, not the window (SEC-01, SEC-07, §9); appended at the end.
     ("symbol replacement refused (keystroke path)", Kind::Process),
+    // ⭐ Stage E127, FR-106: a press of the fourth key, «Сменить регистр», on the keystroke path — the
+    // refusal of the third key's, for the same reason (п. 9 of the TZ). Recorded by
+    // `inject::on_case_key`. A fact and no value — not the word, not the window (SEC-01, SEC-07, §9);
+    // appended at the end.
+    ("case change refused (keystroke path)", Kind::Process),
     // Stage E125, task T-125-4 — what the journal kept on the disk says about the life of the
     // machine around the program, the watchdog putting the hook back for a reason other than its
     // routine tick, and one line per press of the selection path. Names only (SEC-07).

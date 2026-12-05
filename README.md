@@ -60,6 +60,13 @@ What changed in each version is in [CHANGELOG.md](CHANGELOG.md) and on the [Rele
 - **Where.** Notepad, Word, browsers, messengers, Windows Terminal and the classic console. It also
   works in programs run as administrator. In password fields the program keeps no record of your
   keys at all.
+- **The tray icon (since 2.0.0).** «Tray icon» in «General» of the settings: «Standard» — the
+  program's icon, as before; «Flag» — the flag of the current layout; «Letters» — two letters of the
+  current layout's language (RU, EN) on a small plate, dark on a light taskbar and light on a dark one.
+  A left click on the icon opens the list of keyboard layouts of Windows whatever the icon; the right
+  click opens the menu, and the menu has «Layouts…» too. With the flag or the letters the Windows
+  language indicator (ENG) by the clock shows the same thing twice: a small window by the tray tells
+  how to hide it — the program itself does not change that setting of Windows.
 
 ## Download and install
 
@@ -229,6 +236,19 @@ trigger = "press"       # press, double_tap (Shift) or tap (Ctrl+Alt)
 
 An older version of the program does not know this section: it reads the file without a refusal and
 forgets the third key when it saves its settings.
+
+**Change case — the fourth key (since 2.0.0).** The group «Change case:» stands under «Replace symbols:»
+in the section «Extra keys», off by default and turned on through the same kind of warning. Each press
+moves the selected text — or, with nothing selected, the last word typed (the word the first key would
+fix) — one step round a circle: ALL CAPS → all lowercase → Sentence case → as it was → ALL CAPS… A step
+that would change nothing is skipped (from `HELLO` the first press gives `hello`). Sentence case is a
+capital for the first letter and for the first letter after `.`, `!`, `?` or `…` and a space. The circle
+goes on while you press only this key; typing, a click or another window start a new one. Over a
+selection the changed text stays selected, so the next press goes on with it. The layout is not switched;
+letters of every script with case are changed by the defaults of Unicode, one character for one (`ß` and
+`İ` stay as they are), and scripts without case are left alone. Where it does not work is where the
+replacement of symbols does not: a password field, a program of «Exceptions», a classic console, an
+AnyDesk or RustDesk window. Section `[case_hotkey]` — as `[replace_hotkey]`.
 
 ## Security and trust
 

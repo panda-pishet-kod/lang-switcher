@@ -492,6 +492,8 @@ fn a_choice_field_and_a_segmented_switch_stand_under_their_labels_across_the_col
             label: "Theme".to_owned(),
             options: vec!["A".to_owned(), "B".to_owned()],
             selected: 0,
+            icons: Vec::new(),
+            badge: None,
         },
         Node::Pair(
             Box::new(choice(Id::Site, "Source")),
@@ -743,6 +745,8 @@ fn a_segmented_switch_stands_on_its_own_line_and_then_becomes_a_choice_field() {
                 .map(|n| format!("{n}{}", "o".repeat(option_length)))
                 .collect(),
             selected: 1,
+            icons: Vec::new(),
+            badge: None,
         })
     };
     let kinds = |layout: &Layout<Id>| {
@@ -956,6 +960,8 @@ fn every_window() -> Vec<Window<Id>> {
                             label: "Theme".to_owned(),
                             options: ["Light", "Dark", "System"].map(str::to_owned).to_vec(),
                             selected: 2,
+                            icons: Vec::new(),
+                            badge: None,
                         },
                         Node::Choice {
                             id: Id::Language,
@@ -1985,6 +1991,8 @@ fn a_label_over_a_field_takes_no_colon() {
             label: "Thème\u{00A0}:".to_owned(),
             options: vec!["A".to_owned(), "B".to_owned()],
             selected: 0,
+            icons: Vec::new(),
+            badge: None,
         },
     ]));
     let layout = lay(&window, usual());

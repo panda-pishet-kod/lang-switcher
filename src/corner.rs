@@ -27,8 +27,8 @@ pub enum Action {
     /// closes the window.
     Open(&'static str),
     /// Opens an address and **leaves the window up** — the main button of the hint of the flag
-    /// (Z10, решение 208.209): the hint waits for «Понятно», the ✕ or the flag on the taskbar
-    /// ([`hint_tick`]); the person goes to the settings of Windows with it still in sight.
+    /// (Z10, решение 208.209) and «Как скрыть РУС/ENG» (T-128-4): the hint waits for «Понятно» or
+    /// the ✕ (208.267); the person goes to the settings of Windows with it still in sight.
     Show(&'static str),
 }
 
@@ -62,6 +62,10 @@ pub fn on_press(content: &Content, id: crate::ui::windows::corner::Id) -> Press 
             .second
             .as_ref()
             .map_or(Press::Stay, |(_, action)| button(*action, EndBy::Second)),
+        Id::Third => content
+            .third
+            .as_ref()
+            .map_or(Press::Stay, |(_, action)| button(*action, EndBy::Second)),
         Id::Link => content
             .link
             .as_ref()
@@ -80,12 +84,18 @@ pub struct Content {
     pub title: String,
     /// The text, up to three lines.
     pub text: String,
+    /// A second paragraph under the text, if any — the line of the hint about the indicator of
+    /// Windows (T-128-4).
+    pub note: Option<String>,
     /// The link under the text and its address, if any.
     pub link: Option<(String, &'static str)>,
     /// The main button — on the right, filled, two shares of the width.
     pub main: (String, Action),
     /// The second button — on the left, framed, one share; none for a window of one button.
     pub second: Option<(String, Action)>,
+    /// A third button, framed — «Как скрыть РУС/ENG» of the hint (T-128-4). With it the three stand
+    /// one under another, as the mock-up 208.263 has them: the main, this one, the second.
+    pub third: Option<(String, Action)>,
     /// The picture under the buttons — the animation of the flag (T-119-6).
     pub picture: bool,
     /// The label of the check box at the bottom, if any.
@@ -201,9 +211,9 @@ fn notification_area() -> Option<RECT> {
 /// The window on the screen — one at a time, on the UI thread: its handle, whom to tell, the box.
 struct Shown {
     hwnd: HWND,
-    /// The main action of what it says: the hint of the flag is the one that opens the settings of
-    /// the taskbar (`hint_tick`).
-    main: Action,
+    /// It is the hint of the tray icon ([`show_icon_hint`]): a new choice of the icon replaces it, the
+    /// choice «Обычный» takes it away.
+    hint: bool,
     on_end: fn(End),
     checked: std::cell::Cell<bool>,
 }
@@ -319,10 +329,14 @@ impl crate::ui::host::Content for CornerWindow {
 /// above the windows, not taking the focus — with the notification sound when `sound`. Answers
 /// false when one is already shown or Windows refused the window; `on_end` is told how it ended.
 pub fn show(content: Content, sound: bool, on_end: fn(End)) -> bool {
+    show_as(content, sound, on_end, false)
+}
+
+/// [`show`], marking the window as the hint of the tray icon when `hint`.
+fn show_as(content: Content, sound: bool, on_end: fn(End), hint: bool) -> bool {
     if is_shown() {
         return false;
     }
-    let main = content.main.1;
     let session = crate::layouts::enumerate().unwrap_or_default();
     let window = CornerWindow {
         content,
@@ -338,7 +352,7 @@ pub fn show(content: Content, sound: bool, on_end: fn(End)) -> bool {
     SHOWN.with(|shown| {
         *shown.borrow_mut() = Some(Shown {
             hwnd,
-            main,
+            hint,
             on_end,
             checked: std::cell::Cell::new(false),
         });
@@ -439,9 +453,8 @@ pub fn release_is_due(previous: &str, build: &str, block: &str) -> bool {
 pub const QUIET_TIMER: usize = 31;
 const QUIET_MS: u32 = 1000;
 
-/// The UI window's timer that watches whether the flag came onto the taskbar while its hint is up.
-pub const HINT_TIMER: usize = 32;
-const HINT_MS: u32 = 1000;
+// 32 was the timer that took the hint of the flag away once the flag stood on the taskbar — gone with
+// T-128-4 (208.267): the hint waits for «Понятно» or the ✕.
 
 /// The seconds without a key or the mouse the window «Обновлено» waits for (T-119-6).
 pub const QUIET_SECONDS: u32 = 5;
@@ -563,6 +576,7 @@ pub fn release_content_in(language: crate::settings::Language, previous: &str) -
         about: text(settings::IDS_CORNER_UPDATE),
         title: filled(language, settings::IDS_RELEASE_TITLE, &[&build]),
         text: filled(language, settings::IDS_RELEASE_TEXT, &[previous]),
+        note: None,
         link: Some((
             text(settings::IDS_RELEASE_CHANGES),
             crate::letters::links::changelog_url(language),
@@ -576,6 +590,7 @@ pub fn release_content_in(language: crate::settings::Language, previous: &str) -
             Action::Open(crate::letters::links::flag_url(language)),
         ),
         second: Some((text(settings::IDS_CORNER_OK), Action::Close)),
+        third: None,
         picture: LAST_IMPORTANT.picture,
         check: Some(text(settings::IDS_RELEASE_NEVER)),
     }
@@ -590,14 +605,24 @@ fn release_ended(end: End) {
 }
 
 // -----------------------------------------------------------------------------------------
-// The hint of the flag — task T-119-5 (решения 208.88, 208.89 п. 6, 208.113, 208.141)
+// The hint of the tray icon — task T-119-5 (решения 208.88, 208.89 п. 6, 208.113, 208.141), the
+// icon of the letters and «Как скрыть РУС/ENG» — task T-128-4 (решения 208.263, 208.267)
 // -----------------------------------------------------------------------------------------
 
-/// What the hint says: the flag is on and stands under ^; «Открыть Параметры Windows» opens the
-/// page of the taskbar and **leaves the hint up** (Z10, решение 208.209 — the owner's word: «должна
-/// дождаться пока я нажму понятно или пункт будет выставлен»); «Понятно» and ✕ close it, and so does
-/// the flag put on the taskbar ([`hint_tick`]). Not a word about dragging the icon — the drag did not
-/// move it (208.113 п. 7). The path in the text is the one of the Windows it stands on (Z11).
+/// Which hint of the tray icon — T-128-4 (208.267): the icon it is about, the Windows it stands on
+/// and whether the icon stands on the taskbar already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HintOf {
+    /// Windows 11 (its path of the settings, the page of the site for «Как скрыть РУС/ENG») or 10.
+    pub eleven: bool,
+    /// The icon of the letters of the layout, not the flag.
+    pub letters: bool,
+    /// The icon stands on the taskbar already, not under ^.
+    pub on_bar: bool,
+}
+
+/// What the hint of the flag says under ^ — [`icon_hint_content`] of the flag on the Windows the
+/// program stands on.
 pub fn hint_content() -> Content {
     hint_content_for(
         crate::settings::ui_language(),
@@ -611,10 +636,10 @@ pub fn hint_content_in(language: crate::settings::Language) -> Content {
     hint_content_for(language, true)
 }
 
-/// The text of the hint by the Windows it stands on — Z11, Б3 of AUDIT-180 (решение 208.209):
-/// Windows 11 keeps the switch of the icon in «Персонализация → Панель задач → Другие значки
-/// области уведомлений», a section folded until it is expanded; Windows 10 — behind «Выберите
-/// значки, отображаемые в панели задач» of the same page. Pure.
+/// The text of the hint of the flag by the Windows it stands on — Z11, Б3 of AUDIT-180 (решение
+/// 208.209): Windows 11 keeps the switch of the icon in «Персонализация → Панель задач → Другие
+/// значки области уведомлений», a section folded until it is expanded; Windows 10 — behind
+/// «Выберите значки, отображаемые в панели задач» of the same page. Pure.
 pub const fn hint_text_id(eleven: bool) -> u16 {
     if eleven {
         crate::settings::IDS_HINT_TEXT
@@ -623,21 +648,80 @@ pub const fn hint_text_id(eleven: bool) -> u16 {
     }
 }
 
+/// The text of the hint under ^ by its icon and its Windows — [`hint_text_id`] for the flag; the
+/// letters say the same with «значок с буквами» (T-128-4). Pure.
+pub const fn hint_text_id_of(eleven: bool, letters: bool) -> u16 {
+    match (letters, eleven) {
+        (false, _) => hint_text_id(eleven),
+        (true, true) => crate::settings::IDS_HINT_TEXT_LETTERS,
+        (true, false) => crate::settings::IDS_HINT_TEXT_LETTERS_10,
+    }
+}
+
 /// [`hint_content`] in `language` on Windows 11 (`eleven`) or on Windows 10.
 pub fn hint_content_for(language: crate::settings::Language, eleven: bool) -> Content {
+    icon_hint_content(
+        language,
+        HintOf {
+            eleven,
+            letters: false,
+            on_bar: false,
+        },
+    )
+}
+
+/// ⭐ **What the hint of the tray icon says** — T-119-5, T-128-4 (решения 208.209, 208.267).
+///
+/// The icon under ^: its title, the text of the Windows it stands on, the line about the indicator of
+/// Windows under it, and three buttons one under another — «Открыть Параметры Windows» opens the page
+/// of the taskbar, «Как скрыть РУС/ENG» the place where the indicator is hidden ([`hide_address`]),
+/// «Понятно». The icon on the taskbar already: no word about pinning it and no «Открыть Параметры
+/// Windows» — the line about the indicator is the text, «Как скрыть РУС/ENG» the main button,
+/// «Понятно» the second (208.267: the same strings, none new).
+///
+/// Both buttons that open an address **leave the hint up** (Z10 — the owner's word: «должна
+/// дождаться пока я нажму понятно или пункт будет выставлен»); since 208.267 it does not go by itself
+/// when the icon comes onto the taskbar either — «Как скрыть РУС/ENG» must not go before it is seen —
+/// only «Понятно» and the ✕ close it. Not a word about dragging the icon — the drag did not move it
+/// (208.113 п. 7).
+pub fn icon_hint_content(language: crate::settings::Language, of: HintOf) -> Content {
     use crate::settings;
 
     let text = |id| settings::text_in(language, id);
+    let (about, title) = if of.letters {
+        (
+            settings::IDS_CORNER_LETTERS,
+            settings::IDS_HINT_TITLE_LETTERS,
+        )
+    } else {
+        (settings::IDS_CORNER_FLAG, settings::IDS_HINT_TITLE)
+    };
+    let hide = (
+        text(settings::IDS_HINT_HIDE),
+        Action::Show(hide_address(language, of.eleven)),
+    );
+    let (words, note, main, third) = if of.on_bar {
+        (text(settings::IDS_HINT_INDICATOR), None, hide, None)
+    } else {
+        (
+            text(hint_text_id_of(of.eleven, of.letters)),
+            Some(text(settings::IDS_HINT_INDICATOR)),
+            (
+                text(settings::IDS_HINT_OPEN),
+                Action::Show(TASKBAR_SETTINGS),
+            ),
+            Some(hide),
+        )
+    };
     Content {
-        about: text(settings::IDS_CORNER_FLAG),
-        title: text(settings::IDS_HINT_TITLE),
-        text: text(hint_text_id(eleven)),
+        about: text(about),
+        title: text(title),
+        text: words,
+        note,
         link: None,
-        main: (
-            text(settings::IDS_HINT_OPEN),
-            Action::Show(TASKBAR_SETTINGS),
-        ),
+        main,
         second: Some((text(settings::IDS_CORNER_OK), Action::Close)),
+        third,
         picture: false,
         check: None,
     }
@@ -646,44 +730,46 @@ pub fn hint_content_for(language: crate::settings::Language, eleven: bool) -> Co
 /// The page of the taskbar in the settings of Windows.
 pub const TASKBAR_SETTINGS: &str = "ms-settings:taskbar";
 
-/// The flag was turned on: once per turning on, and only while it stands under ^, the hint comes
-/// up at once (the person is at the settings window); a timer of the UI window takes it away the
-/// moment the flag is on the taskbar.
-pub fn show_flag_hint(owner: HWND, icon_id: u32) {
-    use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+/// Where Windows 10 hides its indicator of the language — the classic page «Системные значки», the
+/// switch «Индикатор ввода» on it, no step between (208.267, the stand of C7).
+pub const WIN10_HIDE: &str = r"shell:::{05d7b0f4-2121-4eff-bf6b-ed3f69b894d9}\SystemIcons";
 
-    if flag_on_the_bar(owner, icon_id) {
-        return;
-    }
-
-    if show(hint_content(), false, |_| {}) {
-        // SAFETY: the live UI window and an identifier of this module.
-        let _ = unsafe { SetTimer(Some(owner), HINT_TIMER, HINT_MS, None) };
+/// What «Как скрыть РУС/ENG» opens — 208.267: on Windows 10 the page of Windows itself
+/// ([`WIN10_HIDE`]); Windows 11 has no page a step or two from the switch, so the instruction of the
+/// site in the language of the program (`links::hide_indicator_url`). The program changes nothing in
+/// the system: the person hides the indicator, or not (208.89 п. 10). Pure.
+pub fn hide_address(language: crate::settings::Language, eleven: bool) -> &'static str {
+    if eleven {
+        crate::letters::links::hide_indicator_url(language)
+    } else {
+        WIN10_HIDE
     }
 }
 
-/// [`HINT_TIMER`]: the hint goes by itself once the flag is on the taskbar; the timer goes with the
-/// hint.
-pub fn hint_tick(owner: HWND, icon_id: u32) {
-    use windows::Win32::UI::WindowsAndMessaging::KillTimer;
+/// ⭐ **The flag or the letters were chosen** (T-128-4, 208.267): the hint comes up at every such
+/// choice, whether the icon stands under ^ or on the taskbar already (it says the one or the other);
+/// a hint of an earlier choice still up gives way to it. Answers whether it came.
+pub fn show_icon_hint(owner: HWND, icon_id: u32, letters: bool) -> bool {
+    withdraw_icon_hint();
+    let of = HintOf {
+        eleven: crate::letters::report::windows_is_eleven(),
+        letters,
+        on_bar: flag_on_the_bar(owner, icon_id),
+    };
+    show_as(
+        icon_hint_content(crate::settings::ui_language(), of),
+        false,
+        |_| {},
+        true,
+    )
+}
 
-    let hint_up = SHOWN.with(|shown| {
-        shown
-            .borrow()
-            .as_ref()
-            .is_some_and(|state| state.main == Action::Show(TASKBAR_SETTINGS))
-    });
-
-    if !hint_up {
-        // SAFETY: the timer of the live UI window.
-        let _ = unsafe { KillTimer(Some(owner), HINT_TIMER) };
-        return;
-    }
-
-    if flag_on_the_bar(owner, icon_id) {
-        end(EndBy::Close);
-        // SAFETY: as above.
-        let _ = unsafe { KillTimer(Some(owner), HINT_TIMER) };
+/// The choice «Обычный», or another choice of the icon, takes the hint of the earlier choice away —
+/// it would say what is no longer so. Any other window in the corner stays.
+pub fn withdraw_icon_hint() {
+    let hint_up = SHOWN.with(|shown| shown.borrow().as_ref().is_some_and(|state| state.hint));
+    if hint_up {
+        withdraw();
     }
 }
 

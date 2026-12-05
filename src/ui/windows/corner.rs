@@ -2,9 +2,10 @@
 //! «Обновлено» and the notice of a letter are one description of the words the program gives —
 //! `corner::Content`, built where the window is decided (`corner.rs`, `letters.rs`). The parts
 //! and their order are the mock-up's: the header with the icon, «LANG SWITCHER · …» and the ✕; the
-//! panda beside the title, the text and the link; the buttons, the second one share at the start
-//! and the main two at the end; the check box under them. Mirrored by the language of the program
-//! as every window of the shell.
+//! panda beside the title, the text, its second paragraph and the link; the buttons, the second one
+//! share at the start and the main two at the end — or, with a third button (the hint of the tray
+//! icon, T-128-4), the three one under another: the main, the third, the second; the check box under
+//! them. Mirrored by the language of the program as every window of the shell.
 
 use crate::corner::Content;
 use crate::ui::scene::{Art, ButtonKind, Node, Taskbar, Window, WindowKind};
@@ -15,6 +16,8 @@ pub enum Id {
     Close,
     Main,
     Second,
+    /// «Как скрыть РУС/ENG» of the hint of the tray icon (T-128-4).
+    Third,
     Link,
     Check,
 }
@@ -30,6 +33,7 @@ pub fn describe(content: &Content, checked: bool, picture: Option<Taskbar>) -> W
         Node::Message {
             title: content.title.clone(),
             words: content.words().to_owned(),
+            note: content.note.clone(),
             link: content
                 .link
                 .as_ref()
@@ -39,15 +43,20 @@ pub fn describe(content: &Content, checked: bool, picture: Option<Taskbar>) -> W
     if let Some(picture) = picture.filter(|_| content.picture) {
         parts.push(Node::Taskbar(picture));
     }
-    let mut buttons = Vec::new();
-    if let Some((label, _)) = &content.second {
-        buttons.push(Node::Button {
-            id: Id::Second,
-            label: label.clone(),
-            kind: ButtonKind::Normal,
-            browser: false,
-        });
-    }
+    // The framed buttons in the order they stand under the main one when the three stand one under
+    // another: the third, then the second.
+    let framed = [(Id::Third, &content.third), (Id::Second, &content.second)];
+    let mut buttons: Vec<Node<Id>> = framed
+        .into_iter()
+        .filter_map(|(id, button)| {
+            button.as_ref().map(|(label, _)| Node::Button {
+                id,
+                label: label.clone(),
+                kind: ButtonKind::Normal,
+                browser: false,
+            })
+        })
+        .collect();
     buttons.push(Node::Button {
         id: Id::Main,
         label: content.main.0.clone(),

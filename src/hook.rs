@@ -257,6 +257,18 @@ pub const WM_APP_SWITCH_KEY: u32 = WM_APP + 34;
 /// no parameters that are read. The input window alone answers it (`app::window_proc`).
 pub const WM_APP_REPLACE_KEY: u32 = WM_APP + 37;
 
+/// ⭐ Message the callback posts to the input thread's window when it has recognised **the fourth
+/// hotkey, «Сменить регистр»** — FR-106, stage E127 ([`CASE_HOTKEY`]).
+///
+/// `WM_APP + 70`, the first of the row the plan of 2.0.0 gives stage E127 (+70…+79): the stages of
+/// the release run side by side, and each takes its numbers from its own row.
+///
+/// SEC-05: any process at the same integrity level can post this too, and what it buys is a change
+/// of the case of the word the person typed last, or of what they selected — the reach of
+/// `WM_APP_REPLACE_KEY`, over the person's own text and nothing else. It carries no parameters that
+/// are read. The input window alone answers it (`app::window_proc`).
+pub const WM_APP_CASE_KEY: u32 = WM_APP + 70;
+
 /// ⭐ Message the callback posts to the input thread's window when **a `Shift` held back from a
 /// remote-desktop viewer has to reach it after all** — stage Э122, решение 208.253 (see
 /// [`HotkeyState::kept_shift`]).
@@ -472,6 +484,11 @@ pub struct Mode {
     /// A word of its own ([`REPLACE_HOTKEY`]) beside the word of the two: the settings never move a
     /// main key from one key to another in one publication — the capture refuses a key another holds.
     pub replace: SwitchKey,
+    /// ⭐ **The fourth hotkey, «Сменить регистр»** — `[case_hotkey]`, FR-106, stage E127; the shape of
+    /// [`Self::replace`]. [`SwitchKey::NONE`] while its switch is off — the default, and then the
+    /// decision is the decision of the base of the stage to the letter (the guard of the stage,
+    /// `tests\case_key.rs`). A word of its own ([`CASE_HOTKEY`]), as the third's.
+    pub case: SwitchKey,
 }
 
 /// **The second hotkey as the callback compares it** — «Переключить раскладку», решение 208.228.
@@ -581,6 +598,13 @@ pub struct HotkeyState {
     pub replace_passed: bool,
     /// The third key pressed with another set — [`Self::hotkey_ordinary`].
     pub replace_ordinary: bool,
+    /// ⭐ **The fourth hotkey held down — FR-08 for «Сменить регистр»** (FR-106): the three fields of
+    /// the first key for a fourth key that is pressed.
+    pub case_down: bool,
+    /// The fate of the press the fourth key's hold began with — [`Self::hotkey_passed`].
+    pub case_passed: bool,
+    /// The fourth key pressed with another set — [`Self::hotkey_ordinary`].
+    pub case_ordinary: bool,
     /// **The `Ctrl` held right now — the tap of [`SINGLE_TAP`]**: the code the callback saw go down,
     /// zero when none is. Kept only while the second key is a tap of `Ctrl`.
     pub ctrl_held: u16,
@@ -826,6 +850,10 @@ pub struct Outcome {
     /// (FR-105): the rule at the end of the typing, or in the selection, is replaced. Never together
     /// with the other two: one stroke is one key's.
     pub fire_replace: bool,
+    /// ⭐ **The fourth hotkey has been recognised** — the `PostMessageW` of [`WM_APP_CASE_KEY`]
+    /// (FR-106): the case of the last word, or of the selection, goes one step round the circle.
+    /// Never together with the other three: one stroke is one key's.
+    pub fire_case: bool,
     /// ⭐ **The two keys of the tap of `Ctrl+Alt` are down together** — the `PostMessageW` of
     /// [`WM_APP_MENU_MASK`] (решение 208.237 п. 2): the menu mask goes out while `Alt` is held, and its
     /// release is no lone `Alt` to the window in front.
@@ -843,6 +871,7 @@ impl Outcome {
         probe_layout: false,
         fire_switch: false,
         fire_replace: false,
+        fire_case: false,
         mask_menu: false,
         resend: false,
     };
@@ -1124,14 +1153,23 @@ fn classify_stroke(
     // stroke one key's even so). Off, it is `SwitchKey::NONE` and none of this compares anything.
     let replace_pressed =
         mode.replace.is_pressed() && key.vk == mode.replace.vk && !fix_pressed && !switch_pressed;
+    // ⭐ FR-106, stage E127: the fourth key, «Сменить регистр», after the three — never a stroke one
+    // of them has already taken. Off, it is `SwitchKey::NONE` and compares nothing.
+    let case_pressed = mode.case.is_pressed()
+        && key.vk == mode.case.vk
+        && !fix_pressed
+        && !switch_pressed
+        && !replace_pressed;
     let counting = mode.hotkey_double_tap
         || mode.hotkey_tap
         || mode.switch.double_tap
         || mode.switch.tap
         || mode.replace.double_tap
-        || mode.replace.tap;
+        || mode.replace.tap
+        || mode.case.double_tap
+        || mode.case.tap;
 
-    if !fix_pressed && !switch_pressed && !replace_pressed {
+    if !fix_pressed && !switch_pressed && !replace_pressed && !case_pressed {
         return if counting {
             tap_stroke(mode, state, key, held, mouse)
         } else {
@@ -1162,12 +1200,19 @@ fn classify_stroke(
             &mut state.switch_ordinary,
             mode.switch.modifiers,
         )
-    } else {
+    } else if replace_pressed {
         (
             &mut state.replace_down,
             &mut state.replace_passed,
             &mut state.replace_ordinary,
             mode.replace.modifiers,
+        )
+    } else {
+        (
+            &mut state.case_down,
+            &mut state.case_passed,
+            &mut state.case_ordinary,
+            mode.case.modifiers,
         )
     };
 
@@ -1246,6 +1291,7 @@ fn classify_stroke(
                 probe_layout: false,
                 fire_switch: first_press && switch_pressed,
                 fire_replace: first_press && replace_pressed,
+                fire_case: first_press && case_pressed,
                 mask_menu: false,
                 resend: false,
             }
@@ -1373,15 +1419,20 @@ fn tap_stroke(
     held: impl FnOnce() -> u16,
     mouse: impl FnOnce() -> u32,
 ) -> Outcome {
-    let pair = mode.hotkey_double_tap || mode.switch.double_tap || mode.replace.double_tap;
+    let pair = mode.hotkey_double_tap
+        || mode.switch.double_tap
+        || mode.replace.double_tap
+        || mode.case.double_tap;
     // Решение 208.237 п. 2: a tap of the second key is a lone `Ctrl` or `Ctrl+Alt` — the word says
     // which ([`CTRL_ALT_TAP`] carries the left `Alt`).
     let switch_chord = mode.switch.tap && mode.switch.vk == CTRL_ALT_TAP.0;
     // FR-105: the third key's tap is `Ctrl+Alt` only — a lone `Ctrl` is the second key's (208.228).
     let replace_chord = mode.replace.tap && mode.replace.vk == CTRL_ALT_TAP.0;
+    // FR-106: and the fourth key's, the same way.
+    let case_chord = mode.case.tap && mode.case.vk == CTRL_ALT_TAP.0;
     let ctrl_tap = mode.switch.tap && !switch_chord;
     let tapped_ctrl = ctrl_tap && key.vk == mode.switch.vk;
-    let chord = mode.hotkey_tap || switch_chord || replace_chord;
+    let chord = mode.hotkey_tap || switch_chord || replace_chord || case_chord;
 
     // One stroke may be asked about by two rules — the press of a `Ctrl` that may begin both its own
     // tap and the tap of `Ctrl+Alt` — so each question is asked at most once and the answer kept.
@@ -1439,19 +1490,21 @@ fn tap_stroke(
 
     // The pair of `Shift` is the key that has it; a tap of `Ctrl` is the second key's alone; the tap
     // of `Ctrl+Alt` is the key whose word carries it.
-    let (fix, switch, replace) = match fire {
-        false => (false, false, false),
-        true if tapped_ctrl => (false, true, false),
+    let (fix, switch, replace, case) = match fire {
+        false => (false, false, false, false),
+        true if tapped_ctrl => (false, true, false, false),
         true => (
             mode.hotkey_double_tap,
             mode.switch.double_tap,
             mode.replace.double_tap,
+            mode.case.double_tap,
         ),
     };
-    let (fix, switch, replace) = (
+    let (fix, switch, replace, case) = (
         fix || (chord_fire && mode.hotkey_tap),
         switch || (chord_fire && switch_chord),
         replace || (chord_fire && replace_chord),
+        case || (chord_fire && case_chord),
     );
 
     Outcome {
@@ -1463,6 +1516,7 @@ fn tap_stroke(
         fire_hotkey: fix && !mode.hotkey_yields,
         fire_switch: switch && !mode.hotkey_yields,
         fire_replace: replace && !mode.hotkey_yields,
+        fire_case: case && !mode.hotkey_yields,
         mask_menu: mask && !mode.hotkey_yields,
         ..ordinary_stroke(key)
     }
@@ -1899,6 +1953,11 @@ static HOTKEY: AtomicU64 = AtomicU64::new(DEFAULT_HOTKEY_VK as u64);
 /// Published by the UI thread ([`set_replace_hotkey`]), read by [`current_mode`].
 static REPLACE_HOTKEY: AtomicU32 = AtomicU32::new(0);
 
+/// ⭐ **The fourth hotkey, «Сменить регистр»** — FR-106, stage E127: the shape of
+/// [`REPLACE_HOTKEY`]; zero — no fourth key, which is the default and the whole of the program of the
+/// base of the stage. Published by the UI thread ([`set_case_hotkey`]), read by [`current_mode`].
+static CASE_HOTKEY: AtomicU32 = AtomicU32::new(0);
+
 /// `general.enabled` as the callback sees it — FR-90, FR-95. Published by the UI thread.
 ///
 /// **Disarmed until the configuration says otherwise — task T-36-2, finding С19.** The two
@@ -2010,6 +2069,9 @@ thread_local! {
             replace_down: false,
             replace_passed: false,
             replace_ordinary: false,
+            case_down: false,
+            case_passed: false,
+            case_ordinary: false,
             ctrl_held: 0,
             ctrl_taps: Taps::NONE,
             ctrl_mouse: 0,
@@ -2379,6 +2441,20 @@ pub fn replace_hotkey() -> (u16, u16) {
     (word as u16, (word >> 16) as u16)
 }
 
+/// ⭐ **Publishes the fourth hotkey** — «Сменить регистр», FR-106: as [`set_replace_hotkey`].
+pub fn set_case_hotkey(case: (u16, u16)) {
+    let (vk, set) = case;
+
+    CASE_HOTKEY.store(u32::from(vk) | (u32::from(set) << 16), Ordering::Relaxed);
+}
+
+/// The fourth hotkey the callback is currently matching against — `(0, 0)` is none (FR-106).
+pub fn case_hotkey() -> (u16, u16) {
+    let word = CASE_HOTKEY.load(Ordering::Relaxed);
+
+    (word as u16, (word >> 16) as u16)
+}
+
 /// The hotkey the callback is currently matching against: the key and its modifier set — the
 /// first half of [`hotkeys`].
 pub fn hotkey() -> (u16, u16) {
@@ -2561,6 +2637,7 @@ pub fn current_mode() -> Mode {
     // Решение 208.228: and the second key out of the same load.
     let ((hotkey_vk, set), (switch_vk, switch_set)) = hotkeys();
     let (replace_vk, replace_set) = replace_hotkey();
+    let (case_vk, case_set) = case_hotkey();
 
     Mode {
         active: is_active(),
@@ -2583,6 +2660,7 @@ pub fn current_mode() -> Mode {
         viewer_in_front: viewer_in_front(),
         switch: SwitchKey::from_word(switch_vk, switch_set),
         replace: SwitchKey::from_word(replace_vk, replace_set),
+        case: SwitchKey::from_word(case_vk, case_set),
     }
 }
 
@@ -2618,7 +2696,7 @@ pub fn handle_input_message(message: u32, _wparam: WPARAM, _lparam: LPARAM) -> O
         // Решение 208.228: the second hotkey is a handoff of a recognised press as much as the
         // first — `app::window_proc` switched the layout one line before this, and it is counted
         // with the rest.
-        WM_APP_HOTKEY | WM_APP_SWITCH_KEY | WM_APP_REPLACE_KEY => {
+        WM_APP_HOTKEY | WM_APP_SWITCH_KEY | WM_APP_REPLACE_KEY | WM_APP_CASE_KEY => {
             HOTKEY_HANDOFFS.fetch_add(1, Ordering::Relaxed);
 
             // SEC-04a, feature `testing`. Outside the callback on purpose: this is the panic
@@ -3732,6 +3810,11 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
 
     if outcome.fire_replace {
         post_hotkey(WM_APP_REPLACE_KEY);
+    }
+
+    // ⭐ FR-106: the fourth key, «Сменить регистр».
+    if outcome.fire_case {
+        post_hotkey(WM_APP_CASE_KEY);
     }
 
     // Решение 208.237 п. 2: both keys of the tap of `Ctrl+Alt` are down — the menu mask, now.

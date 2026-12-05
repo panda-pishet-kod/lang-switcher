@@ -16,8 +16,9 @@ mod built {
 }
 
 /// The eight pictures of 1.8.0, the ten menu icons of part C and the two icons of the cards of the
-/// wizard (AUDIT-180 Z8, 208.132), in the order of their names.
-const NAMES: [&str; 20] = [
+/// wizard (AUDIT-180 Z8, 208.132) and the keyboard of the item «Раскладки…» of the tray menu (T-128-5), in the
+/// order of their names.
+const NAMES: [&str; 21] = [
     "about",
     "avatar",
     "hello",
@@ -28,6 +29,7 @@ const NAMES: [&str; 20] = [
     "icons/exit",
     "icons/gear",
     "icons/info",
+    "icons/keyboard",
     "icons/mail",
     "icons/pause",
     "icons/pen",

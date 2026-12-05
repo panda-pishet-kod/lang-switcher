@@ -3823,10 +3823,21 @@ pub struct Plan {
     /// Russian and English). A copy of the user's typing made by
     /// `buffer::Recorder::recent_keystrokes`, zeroed by the `Drop` of this plan (SEC-01, SEC-02).
     recent: Vec<Keystroke>,
-    /// ⭐ **A press of the third key, «Заменить знаки»** — FR-105, stage E124: step 5 is the rules of
-    /// [`crate::symbols`] and step 7 does not happen ([`Plan::for_symbols`]). The maps and the cycle
-    /// are not asked.
-    symbols: bool,
+    /// ⭐ **A press of an extra key** — the third, «Заменить знаки» (FR-105, stage E124: step 5 is
+    /// the rules of [`crate::symbols`]), or the fourth, «Сменить регистр» (FR-106, stage E127: step 5
+    /// is a step of the circle of [`crate::case`]); step 7 does not happen ([`Plan::for_extra`]). The
+    /// maps and the cycle are not asked. `None` — a press of the first key.
+    extra: Option<Extra>,
+}
+
+/// ⭐ **Which extra key a plan serves** — FR-105 and FR-106: the two keys that pass the gate of the
+/// translation ([`wants_selection_path`]) and change the selected text by their own rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extra {
+    /// The third key, «Заменить знаки».
+    Symbols,
+    /// The fourth key, «Сменить регистр».
+    Case,
 }
 
 impl Drop for Plan {
@@ -3854,7 +3865,7 @@ impl Plan {
             restore_delay,
             delay_ms,
             recent: Vec::new(),
-            symbols: false,
+            extra: None,
         }
     }
 
@@ -3873,6 +3884,21 @@ impl Plan {
     /// and the pace of FR-44, nothing of the layouts — no maps, no cycle, no short memory. Public for
     /// `tests\selection.rs`, which drives the eight steps with it.
     pub fn for_symbols(timeout: Duration, restore_delay: Duration, delay_ms: u32) -> Self {
+        Self::for_extra(Extra::Symbols, timeout, restore_delay, delay_ms)
+    }
+
+    /// ⭐ **The plan of a press of the fourth key** — FR-106, stage E127, as [`Self::for_symbols`].
+    pub fn for_case(timeout: Duration, restore_delay: Duration, delay_ms: u32) -> Self {
+        Self::for_extra(Extra::Case, timeout, restore_delay, delay_ms)
+    }
+
+    /// The plan of a press of `extra` — one body for the third key and the fourth.
+    pub fn for_extra(
+        extra: Extra,
+        timeout: Duration,
+        restore_delay: Duration,
+        delay_ms: u32,
+    ) -> Self {
         let mut plan = Self::new(
             Vec::new(),
             Cycle::EMPTY,
@@ -3881,7 +3907,7 @@ impl Plan {
             restore_delay,
             delay_ms,
         );
-        plan.symbols = true;
+        plan.extra = Some(extra);
         plan
     }
 }
@@ -3955,9 +3981,11 @@ fn take_pending() -> Option<Plan> {
 ///   «no selection», the press is handed back, and the parked buffer answers it as it answers
 ///   every press in a password field. FR-71 and the budget of the probe are untouched.
 pub(crate) fn plan_for_press() -> Option<Plan> {
-    // ⭐ FR-105: a press of the third key asks no cache and no cycle — [`wants_symbols_selection_path`].
-    if SYMBOLS_PRESS.get() {
-        return Some(Plan::for_symbols(
+    // ⭐ FR-105, FR-106: a press of an extra key asks no cache and no cycle —
+    // [`wants_extra_selection_path`].
+    if let Some(extra) = EXTRA_PRESS.get() {
+        return Some(Plan::for_extra(
+            extra,
             published_timeout(),
             published_restore_delay(),
             crate::inject::inter_event_delay_ms(),
@@ -3998,7 +4026,7 @@ pub(crate) fn plan_for_press() -> Option<Plan> {
             restore_delay: published_restore_delay(),
             delay_ms: crate::inject::inter_event_delay_ms(),
             recent: recorder.recent_keystrokes(now),
-            symbols: false,
+            extra: None,
         })
     })
     .flatten()
@@ -4061,6 +4089,12 @@ pub trait Path {
 
     /// **Step 6, first half** — put the recoded text on the clipboard.
     fn write(&mut self, text: &str) -> Result<(), ClipboardError>;
+
+    /// ⭐ **Not a numbered step — FR-106, stage E127, решение 208.273**: select back the `stops` caret
+    /// stops before the caret — the text a press of the fourth key has just pasted — so that the next
+    /// press finds it selected and the circle goes on. `N` × `Shift+Left`, the packet of FR-42
+    /// without its insertion ([`crate::inject::build_selection`]), with the signature of FR-03.
+    fn select_back(&mut self, stops: usize) -> Dispatched;
 
     /// **Step 6, second half** — `Ctrl+V`.
     ///
@@ -4140,6 +4174,11 @@ pub enum Outcome {
     /// and the text was not touched. Never handed back to the typing buffer: the press was made over
     /// an empty one, and what is typed meanwhile is not this press's (finding С13).
     SymbolsDone { replaced: bool },
+    /// ⭐ **A press of the fourth key ended here** — FR-106, stage E127: `changed` — the case went one
+    /// step round the circle; otherwise nothing was selected, every state of the circle is the same
+    /// text, or the clipboard refused, and the text was not touched. Never handed back, as
+    /// [`Self::SymbolsDone`].
+    CaseDone { changed: bool },
 }
 
 impl Outcome {
@@ -4149,7 +4188,10 @@ impl Outcome {
     /// refusal means the selection path produced nothing, so the press must still do what it did
     /// before this task existed rather than be swallowed.
     pub const fn falls_back(self) -> bool {
-        !matches!(self, Self::Converted { .. } | Self::SymbolsDone { .. })
+        !matches!(
+            self,
+            Self::Converted { .. } | Self::SymbolsDone { .. } | Self::CaseDone { .. }
+        )
     }
 }
 
@@ -4410,7 +4452,11 @@ pub fn run<P: Path>(path: &mut P, plan: &Plan) -> Outcome {
     // translation's own; step 5 is every rule of the replacement of signs in the text instead of the
     // recoding, and step 7 does not happen — the layout is not this key's. No rule anywhere: the text
     // is not touched (nothing is written, nothing pasted) and the press is a refusal.
-    if plan.symbols {
+    if plan.extra == Some(Extra::Case) {
+        return case_in_selection(&mut session, &text);
+    }
+
+    if plan.extra == Some(Extra::Symbols) {
         let Some(mut replaced) = crate::symbols::replace_all(&text) else {
             return Outcome::SymbolsDone { replaced: false };
         };
@@ -4567,6 +4613,15 @@ impl Path for Machine {
             self.reader = reader;
         }
         dispatched
+    }
+
+    fn select_back(&mut self, stops: usize) -> Dispatched {
+        let mut events = vec![INPUT::default(); crate::inject::selection_events(stops, 0)];
+
+        match crate::inject::build_selection(stops, &[], &mut events) {
+            Ok(len) => crate::inject::dispatch(&events[..len], self.delay_ms),
+            Err(_) => Dispatched::default(),
+        }
     }
 
     fn switch(&mut self, target: LayoutId) {
@@ -4867,22 +4922,219 @@ pub fn wants_selection_path() -> bool {
     true
 }
 
+/// ⭐ **FR-106, stage E127 — the fourth key over a selection**: steps 5 and 6 of a press of
+/// «Сменить регистр». Steps 1 to 4 and 8 are the translation's own ([`run`]); step 5 is the next state
+/// of the circle ([`crate::case::step`]) from the selected text as «как было», and step 7 does not
+/// happen — the layout is not this key's (п. 8 of the TZ). Every state the same text: nothing is
+/// written, nothing pasted, and the press is a refusal.
+///
+/// ⭐ **The circle over the selection — решение 208.273, variant (А).** After the paste the text pasted
+/// is selected back ([`Path::select_back`], `\r\n` one caret stop), so the next press finds it
+/// selected; the circle is remembered on this thread ([`CASE_SELECTION`]) and stays open while only
+/// this key is pressed ([`CASE_CIRCLE_OPEN`], closed by the typing buffer at every moment of FR-10).
+/// The next press goes on with it when the circle is open **and** the selection is the text its state
+/// put there; anything else — a new circle from what is selected, and the text is never spoilt.
+fn case_in_selection<P: Path>(session: &mut Session<'_, P>, text: &str) -> Outcome {
+    let Some(step) = case_selection_step(text) else {
+        return Outcome::CaseDone { changed: false };
+    };
+
+    let written = session.path.write(&step.changed).is_ok();
+    let pasted = written && chord_delivered(session.path.paste());
+    let selected = pasted && {
+        let mut units: Vec<u16> = step.changed.encode_utf16().collect();
+        let stops = crate::inject::caret_stops(&units);
+        crate::buffer::zero_slice(&mut units);
+        session.path.select_back(stops).is_complete()
+    };
+
+    // The circle goes on only over a text selected back; otherwise its `Drop` closes it.
+    if selected {
+        step.keep();
+    }
+
+    Outcome::CaseDone { changed: pasted }
+}
+
+/// ⭐ **One press of the fourth key over a selected `text`** — FR-106, решение 208.273: the circle it
+/// goes on with (open, and `text` is what its state put on the screen) or a new one from `text`, the
+/// state it goes to and that state's text ([`CaseSelectionStep::changed`]). `None` — every state is
+/// the same text. One body for the eight steps ([`case_in_selection`]) and for a field of this program
+/// (`own_field`, stage E126 road): each puts the text in, selects it back, then [`CaseSelectionStep::keep`].
+///
+/// The circle is opened here, before the text goes in — a key the person presses from now on closes
+/// it, and our own paste and selection (FR-03) never reach the typing buffer; a step dropped without
+/// `keep` closes it again.
+pub(crate) fn case_selection_step(text: &str) -> Option<CaseSelectionStep> {
+    let open = CASE_CIRCLE_OPEN.swap(false, Ordering::Relaxed);
+    let memory = CASE_SELECTION.with(|slot| slot.borrow_mut().take());
+    let circle = match memory.filter(|memory| open && memory.shows(text)) {
+        Some(memory) => memory,
+        None => CaseSelection {
+            as_was: text.to_owned(),
+            state: crate::case::State::AsWas,
+        },
+    };
+
+    let (state, changed) = crate::case::step(&circle.as_was, circle.state)?;
+
+    CASE_CIRCLE_OPEN.store(true, Ordering::Relaxed);
+    Some(CaseSelectionStep {
+        circle: Some(circle),
+        state,
+        changed,
+    })
+}
+
+/// ⭐ **A step of the circle over a selection, waiting to be put in** — [`case_selection_step`]. Its
+/// `Drop` zeroes the text (SEC-02) and, unless [`Self::keep`] took the circle, closes it.
+pub(crate) struct CaseSelectionStep {
+    circle: Option<CaseSelection>,
+    state: crate::case::State,
+    /// The text of the next state — what goes in place of the selection.
+    pub(crate) changed: String,
+}
+
+impl CaseSelectionStep {
+    /// **The text is in and selected back**: the circle stands at the new state and waits for the next
+    /// press on this thread, open.
+    pub(crate) fn keep(mut self) {
+        if let Some(mut circle) = self.circle.take() {
+            circle.state = self.state;
+            CASE_SELECTION.with(|slot| *slot.borrow_mut() = Some(circle));
+        }
+    }
+}
+
+impl Drop for CaseSelectionStep {
+    fn drop(&mut self) {
+        // SEC-01, SEC-02: the copy of the person's text goes back zeroed.
+        crate::buffer::zero_string(&mut self.changed);
+        if self.circle.take().is_some() {
+            // Nothing to go on with: the circle and its text go now (their `Drop` zeroes them).
+            CASE_CIRCLE_OPEN.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// ⭐ **The circle of the fourth key over a selection** — FR-106, решение 208.273: the text «как было»
+/// and the state the selection stands in. On the UI thread, where the eight steps run; zeroed when
+/// dropped (SEC-02).
+struct CaseSelection {
+    as_was: String,
+    state: crate::case::State,
+}
+
+impl CaseSelection {
+    /// Whether `text` is what this circle's state put on the screen.
+    fn shows(&self, text: &str) -> bool {
+        let mut shown = crate::case::render(&self.as_was, self.state);
+        let same = shown == text;
+        crate::buffer::zero_string(&mut shown);
+        same
+    }
+}
+
+impl Drop for CaseSelection {
+    fn drop(&mut self) {
+        crate::buffer::zero_string(&mut self.as_was);
+    }
+}
+
 thread_local! {
-    /// ⭐ **The press being handed over is the third key's** — FR-105, stage E124: set by
-    /// [`wants_symbols_selection_path`] around the gate of [`wants_selection_path`] and read by
-    /// [`plan_for_press`], so the third key passes the very same gate — FR-65, the empty buffer, a
-    /// password field, a console or a remote viewer, our own window — and only its plan differs. On
-    /// the input thread, as every press.
-    static SYMBOLS_PRESS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    /// The circle over the selection, on the thread that runs the eight steps ([`CaseSelection`]).
+    static CASE_SELECTION: core::cell::RefCell<Option<CaseSelection>> =
+        const { core::cell::RefCell::new(None) };
+}
+
+/// ⭐ **The circle of the fourth key over a selection is closed** — FR-106, п. 6 of the TZ of E127:
+/// any key, a click, a change of focus. Called by the typing buffer at the moments it forgets its own
+/// memories ([`crate::buffer::Recorder::forget_extra_memory`]) — from the hook callback, so one atomic
+/// exchange and, when a circle was open, one `PostMessageW` (NFR-03, as the hotkeys post): the UI
+/// thread then drops the text of the circle ([`handle_case_forget`], SEC-02); the post goes the way the
+/// hook's own do — one load, one `PostMessageW`, no journal.
+pub fn close_case_circle() {
+    if !CASE_CIRCLE_OPEN.swap(false, Ordering::Relaxed) {
+        return;
+    }
+
+    let raw = LISTENER_WINDOW.load(Ordering::Acquire);
+    if raw == NO_WINDOW {
+        // No window of the UI thread: no eight steps ran there, and no circle is held.
+        return;
+    }
+
+    // SAFETY: `raw` is the window of the UI thread the eight steps run at, published by
+    // [`listen`] and cleared when its `Listener` is dropped, so it is a live window or was one a
+    // moment ago — `PostMessageW` then fails and nothing happens. It queues and returns without
+    // dereferencing either parameter, both zero, and without blocking: the shape of the hook's own
+    // posts (NFR-01, NFR-02, NFR-04). A lost post leaves the text until the next press of the key,
+    // which drops a closed circle first.
+    let _ = unsafe {
+        windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+            Some(HWND(raw as *mut core::ffi::c_void)),
+            WM_APP_CASE_FORGET,
+            windows::Win32::Foundation::WPARAM(0),
+            windows::Win32::Foundation::LPARAM(0),
+        )
+    };
+}
+
+/// Whether the circle of the fourth key over a selection is still open — nothing but this key since
+/// its last press ([`close_case_circle`]).
+static CASE_CIRCLE_OPEN: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// ⭐ Message the input thread posts to the UI thread when **the circle of the fourth key over a
+/// selection closes** — FR-106, решение 208.273 ([`close_case_circle`]).
+///
+/// `WM_APP + 71`, the second of the row of stage E127 (+70…+79, the plan of 2.0.0).
+///
+/// SEC-05: a forgery makes the program forget the circle — the next press starts a new one from what
+/// is selected. It carries nothing that is read.
+pub const WM_APP_CASE_FORGET: u32 = WM_APP + 71;
+
+/// **The UI thread's end of [`WM_APP_CASE_FORGET`]**: the circle over the selection and its text are
+/// dropped (zeroed, SEC-02) — unless a press opened a new one since. `false` for every other message.
+pub fn handle_case_forget(hwnd: HWND, message: u32) -> bool {
+    if message != WM_APP_CASE_FORGET || hwnd.0 as usize != LISTENER_WINDOW.load(Ordering::Acquire) {
+        return false;
+    }
+
+    if !CASE_CIRCLE_OPEN.load(Ordering::Relaxed) {
+        CASE_SELECTION.with(|slot| drop(slot.borrow_mut().take()));
+    }
+
+    true
+}
+
+thread_local! {
+    /// ⭐ **The press being handed over is an extra key's** — FR-105, stage E124 (the third key), and
+    /// FR-106, stage E127 (the fourth): set by [`wants_extra_selection_path`] around the gate of
+    /// [`wants_selection_path`] and read by [`plan_for_press`], so an extra key passes the very same
+    /// gate — FR-65, the empty buffer, a password field, a console or a remote viewer, our own window
+    /// — and only its plan differs. On the input thread, as every press.
+    static EXTRA_PRESS: core::cell::Cell<Option<Extra>> = const { core::cell::Cell::new(None) };
 }
 
 /// ⭐ **The third key over a selection** — FR-105, stage E124: [`wants_selection_path`], one body, with
 /// the plan of [`Plan::for_symbols`]. `true` — the press is the UI thread's now; it answers with
 /// [`Outcome::SymbolsDone`] and never hands it back.
 pub fn wants_symbols_selection_path() -> bool {
-    SYMBOLS_PRESS.set(true);
+    wants_extra_selection_path(Extra::Symbols)
+}
+
+/// ⭐ **The fourth key over a selection** — FR-106, stage E127, as [`wants_symbols_selection_path`]:
+/// it answers with [`Outcome::CaseDone`].
+pub fn wants_case_selection_path() -> bool {
+    wants_extra_selection_path(Extra::Case)
+}
+
+/// [`wants_selection_path`] with the plan of `extra` — one body for the third key and the fourth.
+pub fn wants_extra_selection_path(extra: Extra) -> bool {
+    EXTRA_PRESS.set(Some(extra));
     let taken = wants_selection_path();
-    SYMBOLS_PRESS.set(false);
+    EXTRA_PRESS.set(None);
     taken
 }
 
@@ -5109,21 +5361,23 @@ pub fn handle_selection_message(hwnd: HWND, message: u32) -> Option<Outcome> {
     note_press(outcome, restores_before, machine.copy_wait);
 
     match outcome {
-        Outcome::Converted { .. } | Outcome::SymbolsDone { replaced: true } => {
-            CONVERSIONS.fetch_add(1, Ordering::Relaxed)
-        }
+        Outcome::Converted { .. }
+        | Outcome::SymbolsDone { replaced: true }
+        | Outcome::CaseDone { changed: true } => CONVERSIONS.fetch_add(1, Ordering::Relaxed),
         Outcome::NoSelection => NO_SELECTION.fetch_add(1, Ordering::Relaxed),
-        Outcome::Refused(_) | Outcome::SymbolsDone { replaced: false } => {
-            REFUSALS.fetch_add(1, Ordering::Relaxed)
-        }
+        Outcome::Refused(_)
+        | Outcome::SymbolsDone { replaced: false }
+        | Outcome::CaseDone { changed: false } => REFUSALS.fetch_add(1, Ordering::Relaxed),
     };
 
-    // ⭐ FR-105: a press of the third key ends here whatever happened — no selection and every
-    // refusal are «nothing replaced», never a hand-back ([`Outcome::SymbolsDone`]).
-    let outcome = match outcome {
-        Outcome::SymbolsDone { .. } => outcome,
-        _ if plan.symbols => Outcome::SymbolsDone { replaced: false },
-        _ => outcome,
+    // ⭐ FR-105, FR-106: a press of an extra key ends here whatever happened — no selection and every
+    // refusal are «nothing changed», never a hand-back ([`Outcome::SymbolsDone`],
+    // [`Outcome::CaseDone`]).
+    let outcome = match (outcome, plan.extra) {
+        (Outcome::SymbolsDone { .. } | Outcome::CaseDone { .. }, _) => outcome,
+        (_, Some(Extra::Symbols)) => Outcome::SymbolsDone { replaced: false },
+        (_, Some(Extra::Case)) => Outcome::CaseDone { changed: false },
+        (_, None) => outcome,
     };
 
     Some(outcome)

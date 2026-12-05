@@ -23,7 +23,7 @@
 
 use crate::ui::canvas::{Painter, Rect};
 use crate::ui::layout::{Part, PhotoEdge, Status};
-use crate::ui::scene::{ButtonKind, LINK_BEGIN, Surface};
+use crate::ui::scene::{ButtonKind, LINK_BEGIN, SegmentIcon, Surface};
 use crate::ui::text::{Align, Direction, Measure, Style, Text, Wrap};
 use crate::ui::tokens::shape::{CHECK_TICK, CHEVRON, FILL_STEPS, RADIO_DOT};
 use crate::ui::tokens::{
@@ -33,7 +33,7 @@ use crate::ui::tokens::{
     SEGMENT_HOVER_INSET, SELECTED_BORDER, STATUS_DOT, TOGGLE_GAP, TOGGLE_KNOB, Theme,
 };
 use crate::ui::tokens::{BRAND_NAME_COLOR, BRAND_NAME_WEIGHT, CORNER_CROSS, Face};
-use crate::ui::tokens::{BUTTON_PAD, CHOICE_ICON_GLYPH};
+use crate::ui::tokens::{BUTTON_PAD, CHOICE_ICON_GLYPH, SEGMENT_ICON, SEGMENT_ICON_GAP};
 use crate::ui::tokens::{
     ON_PICTURE_KEY_FRAME, ON_PICTURE_KEY_RADIUS, ON_PICTURE_WEIGHT, picture_colours,
 };
@@ -451,7 +451,10 @@ pub fn draw(painter: &mut Painter, look: &Look, part: &Part, rect: Rect, state: 
             painter.stroke_rect(rect, RADIUS_SMALL.0, line, c(frame_of(state)));
         }
         Part::Segment {
-            selected, label, ..
+            selected,
+            label,
+            icon,
+            ..
         } => {
             if *selected && !state.disabled {
                 selected_frame(painter, look, rect, RADIUS_SMALL.0, state);
@@ -468,18 +471,56 @@ pub fn draw(painter: &mut Painter, look: &Look, part: &Part, rect: Rect, state: 
             } else {
                 Color::Ink
             };
-            write(
-                painter,
-                look,
-                Role::Body,
-                weight,
-                label,
-                rect,
-                Wrap::OneLine,
-                Align::Centre,
-                true,
-                c(colour),
-            );
+            // T-128-3: with an icon, the icon and the words stand together in the middle of the segment,
+            // the icon before the words in the direction of reading; without, the words in the middle.
+            if let Some(icon) = icon {
+                let mut style = Style::of(Role::Body, look.b, look.h);
+                if let Some(weight) = weight {
+                    style = style.with_weight(weight);
+                }
+                let (side, gap) = (SEGMENT_ICON.0, SEGMENT_ICON_GAP.0);
+                let words = look
+                    .text
+                    .measure(label, style, Wrap::OneLine, f32::MAX)
+                    .width
+                    .min((rect.w - side - gap).max(0.0));
+                let start = rect.x + ((rect.w - side - gap - words) / 2.0).max(0.0);
+                let (icon_x, words_x) = if look.rtl {
+                    (start + words + gap, start)
+                } else {
+                    (start, start + side + gap)
+                };
+                let at = Rect::new(icon_x, rect.y + (rect.h - side) / 2.0, side, side);
+                match icon {
+                    SegmentIcon::App => painter.app_icon(at),
+                    SegmentIcon::Face(face) => painter.face(face, at, look.theme == Theme::Dark),
+                }
+                write(
+                    painter,
+                    look,
+                    Role::Body,
+                    weight,
+                    label,
+                    Rect::new(words_x, rect.y, words + 1.0, rect.h),
+                    Wrap::OneLine,
+                    Align::Centre,
+                    true,
+                    c(colour),
+                );
+            } else {
+                write(
+                    painter,
+                    look,
+                    Role::Body,
+                    weight,
+                    label,
+                    rect,
+                    Wrap::OneLine,
+                    Align::Centre,
+                    true,
+                    c(colour),
+                );
+            }
         }
         Part::Field { value } => {
             field(painter, look, rect, state);

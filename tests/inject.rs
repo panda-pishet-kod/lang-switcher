@@ -3803,11 +3803,20 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
     // one of them left when the other could not be rendered (`own_field_press`), the copy of the
     // strokes `own_field_press` takes out of the recorder, and the text of `render` it could not
     // finish.
+    //
+    // ⭐ FR-106, stage E127 — five more, of the fourth key: the copy of the strokes `take_case_word`
+    // reads, the circle taken out of the recorder and the word «как было» of `case_word`, and the
+    // two texts of a `CaseStep` (its `Drop`) — the text on the screen and the text typed.
+    //
+    // ⭐ Stage E127, the word of an extra key one body for the packet and for a field of this program:
+    // `ExtraWord` (its `Drop`: the text on the screen and the text put in) and `AfterWord::forget`
+    // (the way back and the circle it carries) — four; the sign `on_replace_key` typed is the `with`
+    // of an `ExtraWord` now, so the third key's five are four.
     let zeroed = code_lines_with(&source, "buffer::zero_slice(");
 
     assert_eq!(
         zeroed.len(),
-        15,
+        23,
         "every working buffer is zeroed through the helper: {zeroed:?}"
     );
 
@@ -3816,7 +3825,11 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
         "pub fn on_hotkey",
         "pub fn replace_text_in",
         "fn take_symbol_tail",
-        "pub fn on_replace_key",
+        "pub fn replace_word",
+        "fn take_case_word",
+        "pub fn case_word",
+        "impl Drop for ExtraWord",
+        "pub fn forget(&mut self)",
     ] {
         let remainder = source
             .split(signature)

@@ -1758,6 +1758,39 @@ pub const IDS_HINT_OPEN: u16 = 3277;
 /// значки, отображаемые в панели задач»; [`IDS_HINT_TEXT`] holds Windows 11's.
 pub const IDS_HINT_TEXT_10: u16 = 3340;
 
+// ⭐ Stage E128 — the tray icon «Обычный | Флаг | Буквы», the hint with «Как скрыть РУС/ENG» and the
+// entry «Раскладки…» (решения 208.262 (5), (6), 208.263 (4)–(7)): 3440…3453, a block of its own away
+// from the stages of 2.0.0 that number on from 3386. The texts of section 2 of the TZ, accepted by the
+// owner (208.264 (1)); in the 64 languages in English until the wave of the controller (the record of
+// `tests\support\excused.rs`).
+/// «Значок в трее» — the label of the choice of the tray icon in «Общие» (T-128-3); it replaced the
+/// check box [`IDS_TRAY_FLAG`].
+pub const IDS_TRAY_ICON_LABEL: u16 = 3440;
+/// «Обычный» — the segment of the plain icon of the program.
+pub const IDS_TRAY_ICON_PLAIN: u16 = 3441;
+/// «Флаг» — the segment of the flag of the layout.
+pub const IDS_TRAY_ICON_FLAG: u16 = 3442;
+/// «Буквы» — the segment of the letters of the layout's language.
+pub const IDS_TRAY_ICON_LETTERS: u16 = 3443;
+// 3444…3446 — the three lines under the choice, gone before any release (208.269): holes.
+/// «буквы раскладки» — the end of the header «LANG SWITCHER · …» of the hint of the letters (T-128-4),
+/// the pair of [`IDS_CORNER_FLAG`].
+pub const IDS_CORNER_LETTERS: u16 = 3447;
+/// «Буквы раскладки включены» — the title of the hint of the letters, the pair of [`IDS_HINT_TITLE`].
+pub const IDS_HINT_TITLE_LETTERS: u16 = 3448;
+/// The text of the hint of the letters on Windows 11 — [`IDS_HINT_TEXT`] with «значок с буквами».
+pub const IDS_HINT_TEXT_LETTERS: u16 = 3449;
+/// The text of the hint of the letters on Windows 10 — [`IDS_HINT_TEXT_10`] with «значок с буквами».
+pub const IDS_HINT_TEXT_LETTERS_10: u16 = 3450;
+/// «Индикатор языка Windows (РУС/ENG) теперь лишний…» — the line of the hint of the flag and of the
+/// letters about the indicator of Windows (T-128-4).
+pub const IDS_HINT_INDICATOR: u16 = 3451;
+/// «Как скрыть РУС/ENG» — the button of the hint that opens where the indicator is hidden (208.267).
+pub const IDS_HINT_HIDE: u16 = 3452;
+/// «Раскладки…» — the entry of the menu of FR-91 under «Приостановить» that opens the list of
+/// layouts, the list a click on the icon opens (T-128-5).
+pub const IDS_MENU_LAYOUTS: u16 = 3453;
+
 // The second hotkey, «Переключить раскладку» — решение 208.228, 3360…3377 (3342…3359 are the
 // block of the window of the fixes of 1.8.0). The twelve of the mock-up (В-5), the four of the
 // warning about a single `Ctrl` (В-4) and the two sides of `Ctrl`.
@@ -1847,6 +1880,24 @@ pub const IDS_STATUS_REPLACE_KEY: u16 = 3395;
 pub const IDS_GROUP_EXTRA_KEYS: u16 = 3396;
 /// «Замена знаков и смена регистра — по своим клавишам, по желанию» — the subtitle of the section.
 pub const IDS_SECTION_EXTRA_KEYS_SUB: u16 = 3397;
+// ⭐ FR-106, stage E127 — the fourth hotkey, «Сменить регистр»: 3470…3476, the texts of section 2 of
+// the TZ, accepted by the owner (208.264 (1)). The row 3470… beside the row of the messages of the stage
+// (`WM_APP + 70…79`): the stages of 2.0.0 run side by side. The buttons of the warning are the third
+// key's (3392, 3393). In the 64 languages in English until the wave (`tests\support\excused.rs`).
+/// «Сменить регистр:» — the label of the group of the fourth key, before its switch.
+pub const IDS_CASE_LABEL: u16 = 3470;
+/// «По своей клавише: пРИВЕТ → ПРИВЕТ → привет → Привет.» — the line under the group while it is off.
+pub const IDS_CASE_HINT_OFF: u16 = 3471;
+/// «Меняет регистр выделенного или последнего слова: …» — the line under the field while it is on.
+pub const IDS_CASE_HINT_ON: u16 = 3472;
+/// «Смена регистра может мешать работе» — the title of the warning of turning it on.
+pub const IDS_CASE_WARN_TITLE: u16 = 3473;
+/// What the fourth key may get in the way of — the text of the warning.
+pub const IDS_CASE_WARN_TEXT: u16 = 3474;
+/// «Эта клавиша уже меняет регистр — выберите другую.» — [`Refusal::TakenByCase`].
+pub const IDS_CAPTURE_TAKEN_CASE: u16 = 3475;
+/// «Смена регистра: {0}» — the line of «Состояние» naming the fourth key in force.
+pub const IDS_STATUS_CASE_KEY: u16 = 3476;
 /// «Что нового в {0}…» — the entry of the menu a week after an update, T-119-7.
 pub const IDS_MENU_WHATSNEW: u16 = 3278;
 /// «Сообщать об обновлениях программы» — the switch of «От автора», T-119-10. The last of the block

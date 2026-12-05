@@ -103,6 +103,10 @@ pub fn k_for(tag: &str, class: Class) -> f32 {
         .map_or(1.0, |(_, k)| k.of(class))
 }
 
+// ⭐ Решение 208.274 (stage E127): in 2.0.0 the table goes only down and only where the instrument
+// asks — ta and ka took the factor the instrument printed for them (0.841, the line of «Состояние»
+// with four keys); a print of the whole table would also raise az, bs, lt, mr, sk, which only a word
+// of the owner may do.
 // ⟦ The table of k — printed by `tests\ui_fit.rs` (LANGSW_UI_FIT_WRITE): the smallest factor every
 // window of the shell needs in the language and class, with both main faces, so that its content
 // still fits at a type 3 % larger. Not edited by hand; the guard of the table checks it. ⟧
@@ -120,22 +124,22 @@ pub const TABLE: &[(&str, K)] = &[
         K {
             narrow: 0.857,
             ordinary: 0.857,
-            large: 0.999,
+            large: 0.989,
         },
     ),
     (
         "uk",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "de",
         K {
-            narrow: 0.837,
-            ordinary: 0.837,
+            narrow: 0.833,
+            ordinary: 0.833,
             large: 0.953,
         },
     ),
@@ -150,49 +154,49 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "es",
         K {
-            narrow: 0.866,
-            ordinary: 0.866,
+            narrow: 0.863,
+            ordinary: 0.863,
             large: 0.987,
         },
     ),
     (
         "pt",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "it",
         K {
-            narrow: 0.868,
-            ordinary: 0.868,
+            narrow: 0.863,
+            ordinary: 0.863,
             large: 0.987,
         },
     ),
     (
         "pl",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "cs",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "tr",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -206,49 +210,49 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "he",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "ar",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "hi",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "bn",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "ur",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "pa",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -262,41 +266,41 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "te",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "ta",
         K {
-            narrow: 0.842,
-            ordinary: 0.842,
-            large: 0.969,
+            narrow: 0.833,
+            ordinary: 0.833,
+            large: 0.959,
         },
     ),
     (
         "fa",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "gu",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "th",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -310,9 +314,9 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "or",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -326,33 +330,33 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "uz",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.995,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "uz-Cyrl",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.995,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "ne",
         K {
-            narrow: 0.868,
-            ordinary: 0.868,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "as",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -360,47 +364,47 @@ pub const TABLE: &[(&str, K)] = &[
         K {
             narrow: 0.845,
             ordinary: 0.845,
-            large: 0.997,
+            large: 0.989,
         },
     ),
     (
         "km",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "kk",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "sr",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "sr-Latn",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "ug",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -414,40 +418,40 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "hy",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "lo",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "be",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "tt",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "ka",
         K {
-            narrow: 0.845,
-            ordinary: 0.845,
+            narrow: 0.841,
+            ordinary: 0.841,
             large: 0.962,
         },
     ),
@@ -462,9 +466,9 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "vi",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -486,49 +490,49 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "hu",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "sv",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "sq",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "da",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "fi",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "hr",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -542,9 +546,9 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "nb",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -558,9 +562,9 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "sl",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -574,41 +578,41 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "lv",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "et",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "cy",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "mt",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
         "is",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.999,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
     (
@@ -630,9 +634,9 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "nn",
         K {
-            narrow: 0.872,
-            ordinary: 0.872,
-            large: 0.997,
+            narrow: 0.863,
+            ordinary: 0.863,
+            large: 0.989,
         },
     ),
 ];

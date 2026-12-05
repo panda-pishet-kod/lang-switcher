@@ -318,6 +318,17 @@ END
 // Z11 of AUDIT-180 (решение 208.209): the text of the hint on Windows 10 — the switch of the icon
 // stands in «Выберите значки, отображаемые в панели задач» there; IDS_HINT_TEXT is Windows 11's.
 #define IDS_HINT_TEXT_10        3340
+#define IDS_MENU_LAYOUTS        3453
+#define IDS_TRAY_ICON_LABEL     3440
+#define IDS_TRAY_ICON_PLAIN     3441
+#define IDS_TRAY_ICON_FLAG      3442
+#define IDS_TRAY_ICON_LETTERS   3443
+#define IDS_CORNER_LETTERS      3447
+#define IDS_HINT_TITLE_LETTERS  3448
+#define IDS_HINT_TEXT_LETTERS   3449
+#define IDS_HINT_TEXT_LETTERS_10 3450
+#define IDS_HINT_INDICATOR      3451
+#define IDS_HINT_HIDE           3452
 #define IDS_MENU_WHATSNEW       3278
 #define IDS_UPDATES_SWITCH      3279
 // Stage E119, task T-119-10: the line of «От автора» when the feed is off in the file -- the first of 3296.. (3293..3295 are E120's).
@@ -387,6 +398,13 @@ END
 #define IDS_STATUS_REPLACE_KEY  3395
 #define IDS_GROUP_EXTRA_KEYS    3396
 #define IDS_SECTION_EXTRA_KEYS_SUB 3397
+#define IDS_CASE_LABEL          3470
+#define IDS_CASE_HINT_OFF       3471
+#define IDS_CASE_HINT_ON        3472
+#define IDS_CASE_WARN_TITLE     3473
+#define IDS_CASE_WARN_TEXT      3474
+#define IDS_CAPTURE_TAKEN_CASE  3475
+#define IDS_STATUS_CASE_KEY     3476
 #define IDS_SECTION_LAYOUTS_SUB 3309
 #define IDS_SECTION_EXCLUSIONS_SUB 3310
 #define IDS_SECTION_DIAGNOSTICS_SUB 3311

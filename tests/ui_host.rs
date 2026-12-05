@@ -79,6 +79,8 @@ impl Content for Probe {
                     label: "Theme".to_owned(),
                     options: vec!["Light".to_owned(), "Dark".to_owned()],
                     selected: self.segment,
+                    icons: Vec::new(),
+                    badge: None,
                 },
                 Node::Text(Role::Small, "A line".to_owned()),
                 Node::Link {

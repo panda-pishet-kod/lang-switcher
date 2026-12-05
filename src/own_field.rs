@@ -34,6 +34,15 @@
 //!
 //! The second key («Переключить раскладку») is not touched: it never converts (решение 208.228).
 //!
+//! ⭐ **Stage E127 (ТЗ Э127 п. 9) — the third key, «Заменить знаки», and the fourth, «Сменить
+//! регистр», take the same road** ([`press_extra`]): the word of the key (`inject::ExtraWord` — the
+//! rule at the end of the typing or its way back, the next state of the circle of the case) is put in
+//! the field the way the first key's is ([`Operation::Word`]); the selection of the field is changed by
+//! the key's own rule ([`Operation::ExtraSelected`]) — every rule of the signs, or a step of the circle
+//! of the case, after which the new text is selected back (`EM_SETSEL`, решение 208.273) so the next
+//! press goes on with it. Neither switches the layout; nothing selected and nothing typed is the knock
+//! of a refusal, not a hand-back.
+//!
 //! **SEC-01, SEC-02.** The copies of the user's text — the word, the field's text, the selection —
 //! live in this module only between the press and its answer and are zeroed when dropped. **SEC-05.**
 //! Both messages carry nothing; a forged one finds an empty slot and does nothing.
@@ -82,6 +91,30 @@ pub enum Operation {
     },
     /// No word: the selection of the field, if there is one, by the plan of the selection path.
     Selected { field: usize, plan: Plan },
+    /// ⭐ **Stage E127 — the word of an extra key** (FR-105, FR-106): `shown` must stand right left of
+    /// the caret, nothing selected; `with` goes in its place (`inject::ExtraWord`, made on the input
+    /// thread, which keeps what follows until the answer — [`finish`]).
+    Word {
+        field: usize,
+        shown: Vec<u16>,
+        with: Vec<u16>,
+    },
+    /// ⭐ **Stage E127 — the selection of the field by the rule of an extra key**: every rule of the
+    /// signs (FR-105), or a step of the circle of the case (FR-106, 208.273).
+    ExtraSelected {
+        field: usize,
+        extra: crate::selection::Extra,
+    },
+}
+
+impl Drop for Operation {
+    /// SEC-02: the word of an extra key is the user's text.
+    fn drop(&mut self) {
+        if let Self::Word { shown, with, .. } = self {
+            crate::buffer::zero_slice(shown);
+            crate::buffer::zero_slice(with);
+        }
+    }
 }
 
 /// What the field did with it.
@@ -101,6 +134,11 @@ pub enum Answer {
     /// The field did not read what the press was about — the focus moved, the word left of the caret
     /// is not the one typed: nothing was changed.
     Refused,
+    /// ⭐ Stage E127: the word of an extra key was replaced.
+    Word,
+    /// ⭐ Stage E127: the selection by the rule of an extra key — changed, or not (nothing selected, no
+    /// rule in it, no case): the knock, never a hand-back.
+    ExtraSelected { changed: bool },
 }
 
 /// The operation waiting for the UI thread.
@@ -173,6 +211,22 @@ pub fn replaced(text: &[u16], range: (usize, usize), with: &[u16]) -> (Vec<u16>,
 pub struct Change {
     pub range: (usize, usize),
     pub with: Vec<u16>,
+    /// ⭐ Stage E127 (208.273): the new text selected afterwards — the circle of the case goes on.
+    pub select: bool,
+    /// The step of the circle of the case to keep once the field took the text.
+    circle: Option<crate::selection::CaseSelectionStep>,
+}
+
+impl Change {
+    /// `range` replaced by `with`, the caret after it — the change of the first key.
+    pub fn new(range: (usize, usize), with: Vec<u16>) -> Self {
+        Self {
+            range,
+            with,
+            select: false,
+            circle: None,
+        }
+    }
 }
 
 impl Drop for Change {
@@ -193,10 +247,7 @@ pub fn decide(
     match operation {
         Operation::Typed { typed, .. } => match typed_range(text, selection, &typed.shown) {
             Some(range) => (
-                Some(Change {
-                    range,
-                    with: typed.text.clone(),
-                }),
+                Some(Change::new(range, typed.text.clone())),
                 Answer::Typed {
                     target: typed.target,
                     cycle_len: typed.cycle_len,
@@ -218,16 +269,58 @@ pub fn decide(
             crate::buffer::zero_slice(unsafe { selected.as_mut_vec() }.as_mut_slice());
             match recoded {
                 Some(recoded) => (
-                    Some(Change {
-                        range,
-                        with: recoded.text().encode_utf16().collect(),
-                    }),
+                    Some(Change::new(range, recoded.text().encode_utf16().collect())),
                     Answer::Converted {
                         target: recoded.target(),
                     },
                 ),
                 None => (None, Answer::HandBack),
             }
+        }
+        Operation::Word { shown, with, .. } => match typed_range(text, selection, shown) {
+            Some(range) => (Some(Change::new(range, with.clone())), Answer::Word),
+            None => (None, Answer::Refused),
+        },
+        Operation::ExtraSelected { extra, .. } => {
+            let unchanged = (None, Answer::ExtraSelected { changed: false });
+            let Some(range) = selected_range(text, selection) else {
+                return unchanged;
+            };
+            let Ok(mut selected) = String::from_utf16(&text[range.0..range.1]) else {
+                return (None, Answer::Refused);
+            };
+            let change = extra_change(*extra, range, &selected);
+            crate::buffer::zero_string(&mut selected);
+            match change {
+                Some(change) => (Some(change), Answer::ExtraSelected { changed: true }),
+                None => unchanged,
+            }
+        }
+    }
+}
+
+/// ⭐ **The selection `selected` of the field at `range`, by the rule of an extra key** — stage E127:
+/// every rule of the signs (FR-105, `symbols::replace_all`), or a step of the circle of the case
+/// (FR-106, `selection::case_selection_step` — one body with the eight steps), whose text is selected
+/// back once in. `None` — no rule, no case: the field is not touched.
+fn extra_change(
+    extra: crate::selection::Extra,
+    range: (usize, usize),
+    selected: &str,
+) -> Option<Change> {
+    match extra {
+        crate::selection::Extra::Symbols => {
+            let mut replaced = crate::symbols::replace_all(selected)?;
+            let change = Change::new(range, replaced.encode_utf16().collect());
+            crate::buffer::zero_string(&mut replaced);
+            Some(change)
+        }
+        crate::selection::Extra::Case => {
+            let step = crate::selection::case_selection_step(selected)?;
+            let mut change = Change::new(range, step.changed.encode_utf16().collect());
+            change.select = true;
+            change.circle = Some(step);
+            Some(change)
         }
     }
 }
@@ -317,6 +410,79 @@ pub fn press() -> bool {
     true
 }
 
+/// ⭐ **Where a press of an extra key went** — stage E127, [`press_extra`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtraPress {
+    /// Not a text field of this program in front: the roads of every other window.
+    NotHere,
+    /// Handed to the UI thread; the answer comes by [`WM_APP_OWN_FIELD_DONE`].
+    Handed,
+    /// A field of this program, and the word the key would change has no rule, no case: the knock of a
+    /// refusal at once, nothing handed over.
+    Refused,
+}
+
+thread_local! {
+    /// ⭐ What the typing buffer keeps once the field took the word of an extra key — the way back of
+    /// the third key, the circle of the fourth (stage E127); on the input thread, from [`press_extra`]
+    /// to [`finish`].
+    static AFTER: Cell<Option<crate::inject::AfterWord>> = const { Cell::new(None) };
+}
+
+/// The memory of [`AFTER`], taken — the copies it holds are the caller's to forget.
+fn take_after() -> Option<crate::inject::AfterWord> {
+    AFTER.take()
+}
+
+/// ⭐ **A press of an extra key, when a text field of this program has the focus** — stage E127 (ТЗ Э127
+/// п. 9): the third key (`Extra::Symbols`) or the fourth (`Extra::Case`). The input thread's half, as
+/// [`press`]: a word waits (the typing, the way back of the third key, the circle of the fourth) — the
+/// key's word is made by the body of the packet (`inject::replace_word`, `inject::case_word`) and handed
+/// over to be put in the field; nothing typed — the selection of the field, by the key's rule
+/// (`[selection] enabled = false` — the roads of every window, which knock).
+pub fn press_extra(extra: crate::selection::Extra) -> ExtraPress {
+    let Some(field) = in_front() else {
+        return ExtraPress::NotHere;
+    };
+    let field = field.0 as usize;
+    let word_waits = !crate::buffer::is_empty()
+        || match extra {
+            crate::selection::Extra::Symbols => crate::buffer::has_symbol_undo(),
+            crate::selection::Extra::Case => crate::buffer::has_case_circle(),
+        };
+    let operation = if word_waits {
+        let word = match extra {
+            crate::selection::Extra::Symbols => crate::inject::replace_word(),
+            crate::selection::Extra::Case => crate::inject::case_word(),
+        };
+        let Some(mut word) = word else {
+            return ExtraPress::Refused;
+        };
+        if let Some(mut stale) = AFTER.replace(Some(word.after)) {
+            stale.forget();
+        }
+        Operation::Word {
+            field,
+            shown: core::mem::take(&mut word.shown),
+            with: core::mem::take(&mut word.with),
+        }
+    } else {
+        if !crate::selection::path_enabled() {
+            return ExtraPress::NotHere;
+        }
+        Operation::ExtraSelected { field, extra }
+    };
+    put_operation(operation);
+    if !crate::app::post_to_ui_thread(WM_APP_OWN_FIELD) {
+        let _ = take_operation();
+        if let Some(mut after) = take_after() {
+            after.forget();
+        }
+        return ExtraPress::NotHere;
+    }
+    ExtraPress::Handed
+}
+
 /// **The answer of the field** — the input thread's last half: `Some` with the tone of FR-100 to
 /// sound, `None` when there is nothing to sound here (no answer: a forged message; the press handed
 /// back to the buffer path, which sounds it).
@@ -341,7 +507,25 @@ pub fn finish() -> Option<Press> {
             let _ = crate::app::post_to_input_thread(crate::selection::WM_APP_BUFFER_PATH);
             None
         }
-        Answer::Refused => Some(Press::Refused),
+        Answer::Refused => {
+            if let Some(mut after) = take_after() {
+                after.forget();
+            }
+            Some(Press::Refused)
+        }
+        // ⭐ Stage E127: the word of an extra key is in — the typing buffer keeps what follows (the ring
+        // flushed, the way back or the circle); no switch of the layout (FR-105, FR-106).
+        Answer::Word => {
+            if let Some(after) = take_after() {
+                after.remember();
+            }
+            Some(Press::Replaced)
+        }
+        Answer::ExtraSelected { changed } => Some(if changed {
+            Press::Replaced
+        } else {
+            Press::Refused
+        }),
     }
 }
 
@@ -406,7 +590,10 @@ fn input_waits() -> bool {
 /// `tests\own_field.rs`, which runs it against a real field.
 pub fn apply(operation: &Operation) -> Answer {
     let field = match operation {
-        Operation::Typed { field, .. } | Operation::Selected { field, .. } => *field,
+        Operation::Typed { field, .. }
+        | Operation::Selected { field, .. }
+        | Operation::Word { field, .. }
+        | Operation::ExtraSelected { field, .. } => *field,
     };
     // SAFETY: a question about this thread's focus.
     let focus = unsafe { GetFocus() };
@@ -421,9 +608,18 @@ pub fn apply(operation: &Operation) -> Answer {
     };
     let (change, answer) = decide(operation, &text, selection);
     crate::buffer::zero_slice(&mut text);
-    if let Some(change) = change {
+    if let Some(mut change) = change {
         // Zeroed by its `Drop`.
         put(focus, change.range, &change.with);
+        // ⭐ Stage E127 (208.273): the new text selected back, and the circle kept — the next press of
+        // the fourth key finds it selected and goes on.
+        if change.select {
+            let end = change.range.0 + change.with.len();
+            let _ = tell(focus, EM_SETSEL, change.range.0, end as isize);
+        }
+        if let Some(step) = change.circle.take() {
+            step.keep();
+        }
     }
     answer
 }

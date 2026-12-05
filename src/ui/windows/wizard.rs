@@ -338,6 +338,8 @@ impl Page {
                     self.line(IDS_WIZARD_REPEAT_ONCE),
                 ],
                 selected: repeat,
+                icons: Vec::new(),
+                badge: None,
             },
         ])
     }
