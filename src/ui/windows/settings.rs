@@ -110,6 +110,16 @@ pub enum Id {
     ReplaceWarnOn,
     /// «Не включать» of the warning.
     ReplaceWarnOff,
+    /// ⭐ The switch of the fourth key, «Сменить регистр» (FR-106, stage E127).
+    CaseOn,
+    /// The field of the fourth key.
+    CaseKey,
+    /// «Задать» beside it.
+    CaseKeySet,
+    /// «Всё равно включить» of the warning of turning it on.
+    CaseWarnOn,
+    /// «Не включать» of the warning.
+    CaseWarnOff,
 }
 
 /// The name of the author's site under the sections, as in «О программе» and «От автора»: the host
@@ -167,27 +177,109 @@ impl Section {
 }
 
 /// ⭐ **One key of «Дополнительные клавиши»** — решение 208.263: what its group is made of. The key it
-/// sets, its switch and the label of it, the line under the switch while it is off, and the link at
-/// the end of its lines with the words of it. The fourth key is one more of these in [`EXTRA_KEYS`].
+/// sets, its switch and the label of it, its field and «Задать», the line under the switch while it is
+/// off and under the field while it is on, the link at the end of its lines with the words of it, the
+/// warning of turning it on and its two buttons, and its line in «Состояние». The fourth key is one
+/// more of these in [`EXTRA_KEYS`] (stage E127): one body, the words its own.
 struct ExtraKey {
     target: CaptureTarget,
     switch: Id,
+    field: Id,
+    set: Id,
     label: u16,
     hint_off: u16,
+    hint_on: u16,
     link: Option<(Id, u16)>,
+    warn_title: u16,
+    warn_text: u16,
+    warn_on: Id,
+    warn_off: Id,
+    status: u16,
 }
 
 /// The third key, «Заменить знаки» (FR-105): its lines end with «Какие знаки заменяются».
 const REPLACE_KEY: ExtraKey = ExtraKey {
     target: CaptureTarget::Replace,
     switch: Id::ReplaceOn,
+    field: Id::ReplaceKey,
+    set: Id::ReplaceKeySet,
     label: settings::IDS_REPLACE_LABEL,
     hint_off: settings::IDS_REPLACE_HINT_OFF,
+    hint_on: settings::IDS_REPLACE_HINT_ON,
     link: Some((Id::ReplaceLink, settings::IDS_REPLACE_LINK)),
+    warn_title: settings::IDS_REPLACE_WARN_TITLE,
+    warn_text: settings::IDS_REPLACE_WARN_TEXT,
+    warn_on: Id::ReplaceWarnOn,
+    warn_off: Id::ReplaceWarnOff,
+    status: settings::IDS_STATUS_REPLACE_KEY,
 };
 
-/// The groups of «Дополнительные клавиши», in their order.
-const EXTRA_KEYS: [&ExtraKey; 1] = [&REPLACE_KEY];
+/// ⭐ The fourth key, «Сменить регистр» (FR-106, stage E127): no link — there is no page of it; the
+/// buttons of its warning say what the third key's say (section 2 of the TZ, п. 4).
+const CASE_KEY: ExtraKey = ExtraKey {
+    target: CaptureTarget::Case,
+    switch: Id::CaseOn,
+    field: Id::CaseKey,
+    set: Id::CaseKeySet,
+    label: settings::IDS_CASE_LABEL,
+    hint_off: settings::IDS_CASE_HINT_OFF,
+    hint_on: settings::IDS_CASE_HINT_ON,
+    link: None,
+    warn_title: settings::IDS_CASE_WARN_TITLE,
+    warn_text: settings::IDS_CASE_WARN_TEXT,
+    warn_on: Id::CaseWarnOn,
+    warn_off: Id::CaseWarnOff,
+    status: settings::IDS_STATUS_CASE_KEY,
+};
+
+/// The groups of «Дополнительные клавиши», in their order (208.263 (3): the change of case under the
+/// replacement of signs).
+const EXTRA_KEYS: &[&ExtraKey] = &[&REPLACE_KEY, &CASE_KEY];
+
+/// The extra key a capture target names — the fourth for [`CaptureTarget::Case`], the third for
+/// every other (only the third and the fourth ever ask).
+const fn extra_key_of(target: CaptureTarget) -> &'static ExtraKey {
+    match target {
+        CaptureTarget::Case => &CASE_KEY,
+        _ => &REPLACE_KEY,
+    }
+}
+
+/// The section of the file of an extra key — `[replace_hotkey]` or `[case_hotkey]`; `None` for the
+/// first and the second keys.
+fn extra_section(config: &Config, target: CaptureTarget) -> Option<&settings::ExtraHotkey> {
+    match target {
+        CaptureTarget::Replace => Some(&config.replace_hotkey),
+        CaptureTarget::Case => Some(&config.case_hotkey),
+        CaptureTarget::Fix | CaptureTarget::Switch => None,
+    }
+}
+
+/// [`extra_section`], to change.
+fn extra_section_mut(
+    config: &mut Config,
+    target: CaptureTarget,
+) -> Option<&mut settings::ExtraHotkey> {
+    match target {
+        CaptureTarget::Replace => Some(&mut config.replace_hotkey),
+        CaptureTarget::Case => Some(&mut config.case_hotkey),
+        CaptureTarget::Fix | CaptureTarget::Switch => None,
+    }
+}
+
+/// The extra key of `target` in force ([`Config::replace_binding`], [`Config::case_binding`]).
+fn extra_binding(config: &Config, target: CaptureTarget) -> Option<(u16, u16)> {
+    match target {
+        CaptureTarget::Replace => config.replace_binding(),
+        CaptureTarget::Case => config.case_binding(),
+        CaptureTarget::Fix | CaptureTarget::Switch => None,
+    }
+}
+
+/// Whether `target` is one of the extra keys.
+const fn is_extra(target: CaptureTarget) -> bool {
+    matches!(target, CaptureTarget::Replace | CaptureTarget::Case)
+}
 
 /// What puts a configuration in force and answers whether the file took it: in the product
 /// `tray::apply_settings_now`, the road «Применить» took.
@@ -229,10 +321,11 @@ pub struct Settings {
     /// ⭐ **The tap of `Ctrl+Alt` made in a capture, waiting for the person's choice** — решение 208.237
     /// п. 2: the key it was captured for; its warning stands under that field as the one of a `Ctrl`.
     ctrl_alt_warning: Option<CaptureTarget>,
-    /// ⭐ **The switch of the third key turned on, waiting for the person's choice** — FR-105, п. 2 of
-    /// the TZ of E124: the warning stands in the section, the other groups aside, as the warning of a
-    /// lone `Ctrl` (208.237); «Всё равно включить» turns it on with no key set, «Не включать» leaves it.
-    replace_warning: bool,
+    /// ⭐ **The switch of an extra key turned on, waiting for the person's choice** — FR-105, п. 2 of
+    /// the TZ of E124, and FR-106, п. 2 of the TZ of E127: the key whose warning stands in the section,
+    /// the other groups aside, as the warning of a lone `Ctrl` (208.237); «Всё равно включить» turns it
+    /// on with no key set, «Не включать» leaves it.
+    extra_warning: Option<CaptureTarget>,
     /// ⭐ **The combinations Windows gives the input languages** — решение 208.237 п. 1
     /// (`settings::windows_language_hotkeys`, read when the window opens; none for the instrument of
     /// fitting): a key in force among them has the grey note [`settings::IDS_NOTE_WINDOWS_KEY`].
@@ -335,7 +428,7 @@ impl Settings {
             capture: None,
             ctrl_warning: None,
             ctrl_alt_warning: None,
-            replace_warning: false,
+            extra_warning: None,
             windows_keys: Vec::new(),
             combination_taken: false,
             pick_at: None,
@@ -555,8 +648,8 @@ impl Settings {
     /// is the warning about the tap of `Ctrl+Alt` of one of them: the other groups step aside. The
     /// fourth key («Сменить регистр») is one more [`ExtraKey`] in [`EXTRA_KEYS`].
     fn extra_keys(&self) -> Vec<Node<Id>> {
-        if self.replace_warning {
-            return vec![self.replace_warning_note()];
+        if let Some(target) = self.extra_warning {
+            return vec![self.extra_warning_note(extra_key_of(target))];
         }
         EXTRA_KEYS
             .iter()
@@ -570,10 +663,7 @@ impl Settings {
 
     /// Whether the extra key of `target` is on.
     fn extra_on(&self, target: CaptureTarget) -> bool {
-        match target {
-            CaptureTarget::Replace => self.config.replace_hotkey.enabled,
-            CaptureTarget::Fix | CaptureTarget::Switch => false,
-        }
+        extra_section(&self.config, target).is_some_and(|section| section.enabled)
     }
 
     /// ⭐ **The group of one extra key** — FR-105, the mock-up of 208.259: its switch with the label
@@ -613,21 +703,19 @@ impl Settings {
         }
     }
 
-    /// ⭐ **The warning of turning the third key on** — п. 2 of the TZ of E124: what it may get in the
-    /// way of, then the person's choice — «Не включать» or «Всё равно включить». The note of the
-    /// warning of a lone `Ctrl` ([`Self::ctrl_warning_note`]), with its own words and buttons.
-    fn replace_warning_note(&self) -> Node<Id> {
+    /// ⭐ **The warning of turning an extra key on** — п. 2 of the TZ of E124 and of E127: what it may
+    /// get in the way of, then the person's choice — «Не включать» or «Всё равно включить» (the words
+    /// of the buttons are the third key's for both). The note of the warning of a lone `Ctrl`
+    /// ([`Self::ctrl_warning_note`]), with its own words and buttons.
+    fn extra_warning_note(&self, key: &ExtraKey) -> Node<Id> {
         Node::Surface(
             Surface::Note,
             Box::new(Node::Rows(vec![
-                Node::Text(Role::Strong, self.line(settings::IDS_REPLACE_WARN_TITLE)),
-                Node::Text(Role::Body, self.line(settings::IDS_REPLACE_WARN_TEXT)),
+                Node::Text(Role::Strong, self.line(key.warn_title)),
+                Node::Text(Role::Body, self.line(key.warn_text)),
                 Node::Buttons(vec![
-                    button(
-                        Id::ReplaceWarnOff,
-                        self.line(settings::IDS_REPLACE_WARN_OFF),
-                    ),
-                    button(Id::ReplaceWarnOn, self.line(settings::IDS_REPLACE_WARN_ON)),
+                    button(key.warn_off, self.line(settings::IDS_REPLACE_WARN_OFF)),
+                    button(key.warn_on, self.line(settings::IDS_REPLACE_WARN_ON)),
                 ]),
             ])),
         )
@@ -645,7 +733,9 @@ impl Settings {
                 self.config.switch_binding(),
                 settings::switch_hotkey_note(&self.config),
             ),
-            CaptureTarget::Replace => (self.config.replace_binding(), None),
+            CaptureTarget::Replace | CaptureTarget::Case => {
+                (extra_binding(&self.config, target), None)
+            }
         };
         if note.is_none()
             && let Some(windows) = settings::windows_key_note(binding, &self.windows_keys)
@@ -657,7 +747,7 @@ impl Settings {
                 settings::hotkey_line_in(self.language, &self.config.hotkey, self.combination_taken)
             }
             CaptureTarget::Switch => self.line(note.unwrap_or(settings::IDS_SWITCH_KEY_HINT)),
-            CaptureTarget::Replace => self.line(settings::IDS_REPLACE_HINT_ON),
+            CaptureTarget::Replace | CaptureTarget::Case => self.line(extra_key_of(target).hint_on),
         }
     }
 
@@ -668,22 +758,22 @@ impl Settings {
         let (field, set_button) = match target {
             CaptureTarget::Fix => (Id::Hotkey, Id::HotkeySet),
             CaptureTarget::Switch => (Id::SwitchKey, Id::SwitchKeySet),
-            CaptureTarget::Replace => (Id::ReplaceKey, Id::ReplaceKeySet),
+            CaptureTarget::Replace | CaptureTarget::Case => {
+                (extra_key_of(target).field, extra_key_of(target).set)
+            }
         };
-        // FR-105: the field of the third key has no label of its own — its switch is the label.
+        // FR-105: the field of an extra key has no label of its own — its switch is the label.
         let label = match (target, two) {
             (CaptureTarget::Fix, false) => self.line(IDS_HOTKEY_LABEL),
             (CaptureTarget::Fix, true) => self.line(settings::IDS_HOTKEY_FIX_LABEL),
             (CaptureTarget::Switch, _) => self.line(settings::IDS_HOTKEY_SWITCH_LABEL),
-            (CaptureTarget::Replace, _) => String::new(),
+            (CaptureTarget::Replace | CaptureTarget::Case, _) => String::new(),
         };
-        // The key in force of the second or the third, and its name in the field.
-        let in_force = match target {
-            CaptureTarget::Replace => self
-                .config
-                .replace_binding()
-                .map(|_| settings::effective_hotkey_name(&self.config.replace_hotkey.as_hotkey())),
-            _ => self
+        // The key in force of the second or of an extra key, and its name in the field.
+        let in_force = match extra_section(&self.config, target) {
+            Some(section) => extra_binding(&self.config, target)
+                .map(|_| settings::effective_hotkey_name(&section.as_hotkey())),
+            None => self
                 .config
                 .switch_binding()
                 .map(|_| settings::switch_hotkey_name_in(self.language, &self.config)),
@@ -777,15 +867,16 @@ impl Settings {
             && capture.is_none()
             && line == self.line(settings::IDS_HOTKEY_HINT);
         let quiet = two && at_rest;
-        // FR-105: the line of the third key at rest ends with its link.
-        let replace_at_rest = target == CaptureTarget::Replace
+        // FR-105: the line of an extra key at rest ends with its link, if it has one.
+        let extra_at_rest = is_extra(target)
             && capture.is_none()
-            && line == self.line(settings::IDS_REPLACE_HINT_ON);
+            && line == self.line(extra_key_of(target).hint_on);
         match warning {
             Some(warning) => nodes.push(self.ctrl_warning_note(warning)),
             None if quiet => {}
-            None if replace_at_rest => {
-                nodes.push(self.extra_line(&REPLACE_KEY, settings::IDS_REPLACE_HINT_ON));
+            None if extra_at_rest => {
+                let key = extra_key_of(target);
+                nodes.push(self.extra_line(key, key.hint_on));
             }
             None => nodes.push(Node::Text(Role::Small, line)),
         }
@@ -840,26 +931,37 @@ impl Settings {
             .hotkey
             .binding()
             .unwrap_or((crate::hook::DEFAULT_HOTKEY_VK, 0));
-        // FR-105: three keys — each capture refuses the main keys of the other two in force.
+        // FR-105, FR-106: four keys — each capture refuses the main keys of the other three in force
+        // (п. 10 of the TZ of E127: the third, capturing the fourth's key, too).
+        let replace = (self.config.replace_binding(), Refusal::TakenByReplace);
+        let case = (self.config.case_binding(), Refusal::TakenByCase);
+        let switch = (self.config.switch_binding(), Refusal::TakenBySwitch);
         let (previous, other, also) = match target {
             CaptureTarget::Fix => (
                 self.config.hotkey.clone(),
                 self.config.switch_binding(),
-                (self.config.replace_binding(), Refusal::TakenByReplace),
+                [replace, case],
             ),
             CaptureTarget::Switch => (
                 self.config.switch_hotkey.as_hotkey(),
                 Some(fix),
-                (self.config.replace_binding(), Refusal::TakenByReplace),
+                [replace, case],
             ),
             CaptureTarget::Replace => (
                 self.config.replace_hotkey.as_hotkey(),
                 Some(fix),
-                (self.config.switch_binding(), Refusal::TakenBySwitch),
+                [switch, case],
+            ),
+            CaptureTarget::Case => (
+                self.config.case_hotkey.as_hotkey(),
+                Some(fix),
+                [switch, replace],
             ),
         };
         self.capture = Some(Capture {
-            session: CaptureSession::arm_for(target, previous, other).also_taken(also.0, also.1),
+            session: CaptureSession::arm_for(target, previous, other)
+                .also_taken(also[0].0, also[0].1)
+                .also_taken(also[1].0, also[1].1),
             line: CaptureLine::Hint,
             pair_until: None,
         });
@@ -1031,13 +1133,18 @@ impl Settings {
                 &settings::switch_hotkey_name_in(self.language, &self.config),
             ));
         }
-        // FR-105: the third key in force on the same line — «Замена знаков: F8».
-        if self.config.replace_binding().is_some() {
-            keys.push_str(STATUS_JOINER);
-            keys.push_str(&self.line(settings::IDS_STATUS_REPLACE_KEY).replace(
-                "{0}",
-                &settings::effective_hotkey_name(&self.config.replace_hotkey.as_hotkey()),
-            ));
+        // FR-105, FR-106: each extra key in force on the same line — «Замена знаков: F8», «Смена
+        // регистра: F9».
+        for key in EXTRA_KEYS {
+            if let Some(section) = extra_section(&self.config, key.target)
+                && extra_binding(&self.config, key.target).is_some()
+            {
+                keys.push_str(STATUS_JOINER);
+                keys.push_str(&self.line(key.status).replace(
+                    "{0}",
+                    &settings::effective_hotkey_name(&section.as_hotkey()),
+                ));
+            }
         }
         let mut lines = vec![
             Node::Status {
@@ -1156,9 +1263,13 @@ impl Settings {
             self.change(|config| config.switch_hotkey = config.switch_hotkey.with_key(hotkey));
             return;
         }
-        // FR-105: the third key keeps its switch.
-        if target == CaptureTarget::Replace {
-            self.change(|config| config.replace_hotkey = config.replace_hotkey.with_key(hotkey));
+        // FR-105, FR-106: an extra key keeps its switch.
+        if is_extra(target) {
+            self.change(|config| {
+                if let Some(section) = extra_section_mut(config, target) {
+                    *section = section.with_key(hotkey);
+                }
+            });
             return;
         }
         let combination = !hotkey.modifiers.is_empty() || hotkey.is_double_tap();
@@ -1435,26 +1546,27 @@ impl Content for Settings {
         // its capture, and stops it while it is armed.
         let event = match event {
             Event::KeyDown {
-                id: Id::Hotkey | Id::SwitchKey | Id::ReplaceKey,
+                id: Id::Hotkey | Id::SwitchKey | Id::ReplaceKey | Id::CaseKey,
                 vk,
             } => {
                 self.capture_step(CaptureEvent::KeyDown(vk, Modifiers::held_now()));
                 return Reply::Stay;
             }
             Event::KeyUp {
-                id: Id::Hotkey | Id::SwitchKey | Id::ReplaceKey,
+                id: Id::Hotkey | Id::SwitchKey | Id::ReplaceKey | Id::CaseKey,
                 vk,
             } => {
                 self.capture_step(CaptureEvent::KeyUp(vk));
                 return Reply::Stay;
             }
             Event::FocusLost {
-                id: id @ (Id::Hotkey | Id::SwitchKey | Id::ReplaceKey),
+                id: id @ (Id::Hotkey | Id::SwitchKey | Id::ReplaceKey | Id::CaseKey),
                 to,
             } => {
                 let own = match id {
                     Id::Hotkey => Id::HotkeySet,
                     Id::ReplaceKey => Id::ReplaceKeySet,
+                    Id::CaseKey => Id::CaseKeySet,
                     _ => Id::SwitchKeySet,
                 };
                 self.capture_step(CaptureEvent::FocusLost {
@@ -1467,18 +1579,23 @@ impl Content for Settings {
                 return Reply::Stay;
             }
             Event::Pressed(
-                id @ (Id::HotkeySet | Id::SwitchKeySet | Id::ReplaceKeySet | Id::CtrlWarnOther),
+                id @ (Id::HotkeySet
+                | Id::SwitchKeySet
+                | Id::ReplaceKeySet
+                | Id::CaseKeySet
+                | Id::CtrlWarnOther),
             ) => {
                 // Решение 208.237 п. 2: «Выбрать другую клавишу» of the tap of `Ctrl+Alt` arms the
                 // capture of the key it was made for.
                 let target = match id {
                     Id::HotkeySet => CaptureTarget::Fix,
                     Id::ReplaceKeySet => CaptureTarget::Replace,
+                    Id::CaseKeySet => CaptureTarget::Case,
                     Id::CtrlWarnOther => self.ctrl_alt_warning.unwrap_or(CaptureTarget::Switch),
                     _ => CaptureTarget::Switch,
                 };
-                // FR-105: the third key's capture only while its switch is on.
-                if target == CaptureTarget::Replace && !self.config.replace_hotkey.enabled {
+                // FR-105, FR-106: an extra key's capture only while its switch is on.
+                if is_extra(target) && !self.extra_on(target) {
                     self.ctrl_alt_warning = None;
                     return Reply::Stay;
                 }
@@ -1516,42 +1633,62 @@ impl Content for Settings {
                                 config.switch_hotkey.with_key(Hotkey::ctrl_alt_tap());
                         });
                     }
-                    // FR-105: the third key, while its switch is on.
-                    Some(CaptureTarget::Replace) if self.config.replace_hotkey.enabled => {
+                    // FR-105, FR-106: an extra key, while its switch is on.
+                    Some(target) if is_extra(target) && self.extra_on(target) => {
                         self.change(|config| {
-                            config.replace_hotkey =
-                                config.replace_hotkey.with_key(Hotkey::ctrl_alt_tap());
+                            if let Some(section) = extra_section_mut(config, target) {
+                                *section = section.with_key(Hotkey::ctrl_alt_tap());
+                            }
                         });
                     }
                     _ => {}
                 }
                 return Reply::Stay;
             }
-            // ⭐ FR-105, п. 2 of the TZ of E124: turning the third key on asks first — the warning, the
-            // file untouched; turning it off is at once, its key kept.
-            Event::Toggled(Id::ReplaceOn, on) => {
+            // ⭐ FR-105, п. 2 of the TZ of E124 (and FR-106, п. 2 of the TZ of E127): turning an extra
+            // key on asks first — the warning, the file untouched; turning it off is at once, its key
+            // kept.
+            Event::Toggled(id @ (Id::ReplaceOn | Id::CaseOn), on) => {
+                let target = if id == Id::CaseOn {
+                    CaptureTarget::Case
+                } else {
+                    CaptureTarget::Replace
+                };
                 self.capture = None;
                 self.ctrl_warning = None;
                 self.ctrl_alt_warning = None;
                 if on {
-                    self.replace_warning = true;
+                    self.extra_warning = Some(target);
                 } else {
-                    self.replace_warning = false;
-                    self.change(|config| config.replace_hotkey.enabled = false);
+                    self.extra_warning = None;
+                    self.change(|config| {
+                        if let Some(section) = extra_section_mut(config, target) {
+                            section.enabled = false;
+                        }
+                    });
                 }
                 return Reply::Stay;
             }
             // «Всё равно включить» — on, no key set yet (the field says «Не задана» till «Задать»).
-            Event::Pressed(Id::ReplaceWarnOn) => {
+            Event::Pressed(id @ (Id::ReplaceWarnOn | Id::CaseWarnOn)) => {
+                let target = if id == Id::CaseWarnOn {
+                    CaptureTarget::Case
+                } else {
+                    CaptureTarget::Replace
+                };
                 self.capture = None;
-                self.replace_warning = false;
-                self.change(|config| config.replace_hotkey.enabled = true);
+                self.extra_warning = None;
+                self.change(|config| {
+                    if let Some(section) = extra_section_mut(config, target) {
+                        section.enabled = true;
+                    }
+                });
                 return Reply::Stay;
             }
             // «Не включать» — off, as it was.
-            Event::Pressed(Id::ReplaceWarnOff) => {
+            Event::Pressed(Id::ReplaceWarnOff | Id::CaseWarnOff) => {
                 self.capture = None;
-                self.replace_warning = false;
+                self.extra_warning = None;
                 return Reply::Stay;
             }
             event => {
@@ -1567,8 +1704,8 @@ impl Content for Settings {
                 }
                 self.ctrl_warning = None;
                 self.ctrl_alt_warning = None;
-                // FR-105: leaving the section is «Не включать».
-                self.replace_warning = false;
+                // FR-105, FR-106: leaving the section is «Не включать».
+                self.extra_warning = None;
             }
             // ⭐ Решение 208.235: the second key back to «Не задана», the mode as it is. With no second
             // key the program works as with one (§2 п. 3 of the design: `Config::two_keys`).
@@ -2036,9 +2173,9 @@ pub fn states(language: Language) -> Vec<(String, Window<Id>)> {
     // with a key; the warning about the tap of `Ctrl+Alt` under its field; a capture of it refused for
     // the first key's main key; and «Состояние» naming it beside the two.
     window.section = Section::Extra;
-    window.replace_warning = true;
+    window.extra_warning = Some(CaptureTarget::Replace);
     all.push(("settings Extra warning".to_owned(), window.describe()));
-    window.replace_warning = false;
+    window.extra_warning = None;
     window.config.replace_hotkey.enabled = true;
     all.push(("settings Extra empty".to_owned(), window.describe()));
     window.config.replace_hotkey.key = "F8".to_owned();
@@ -2060,6 +2197,37 @@ pub fn states(language: Language) -> Vec<(String, Window<Id>)> {
     window.section = Section::Diagnostics;
     all.push((
         "settings Diagnostics three keys".to_owned(),
+        window.describe(),
+    ));
+    // ⭐ FR-106, stage E127: the fourth key under the third (both off is the state of the section
+    // above) — the warning of turning it on while the third is on (the groups aside); on with no key;
+    // both on with their keys, the tallest state of the section at rest; the warning about the tap of
+    // `Ctrl+Alt` under its field; a capture of it refused for the third key's main key; and «Состояние»
+    // naming the four keys.
+    window.section = Section::Extra;
+    window.extra_warning = Some(CaptureTarget::Case);
+    all.push(("settings Extra case warning".to_owned(), window.describe()));
+    window.extra_warning = None;
+    window.config.case_hotkey.enabled = true;
+    all.push(("settings Extra case empty".to_owned(), window.describe()));
+    window.config.case_hotkey.key = "F9".to_owned();
+    all.push(("settings Extra both".to_owned(), window.describe()));
+    window.ctrl_alt_warning = Some(CaptureTarget::Case);
+    all.push((
+        "settings Extra case ctrlalt warning".to_owned(),
+        window.describe(),
+    ));
+    window.ctrl_alt_warning = None;
+    window.capture = Some(Capture {
+        session: CaptureSession::still(CaptureTarget::Case, Hotkey::default(), None),
+        line: CaptureLine::Refused(Refusal::TakenByReplace),
+        pair_until: None,
+    });
+    all.push(("settings Extra case refusal".to_owned(), window.describe()));
+    window.capture = None;
+    window.section = Section::Diagnostics;
+    all.push((
+        "settings Diagnostics four keys".to_owned(),
         window.describe(),
     ));
     all

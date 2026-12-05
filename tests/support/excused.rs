@@ -174,6 +174,22 @@ pub const UNTRANSLATED: &[Untranslated] = &[
     },
     Untranslated {
         ids: &[
+            "IDS_CASE_LABEL",
+            "IDS_CASE_HINT_OFF",
+            "IDS_CASE_HINT_ON",
+            "IDS_CASE_WARN_TITLE",
+            "IDS_CASE_WARN_TEXT",
+            "IDS_CAPTURE_TAKEN_CASE",
+            "IDS_STATUS_CASE_KEY",
+        ],
+        languages: &[],
+        category: Some(Category::Wave),
+        until: "волна перевода 2.0.0 (строки 3470…3476, Э127)",
+        decision: Some("208.264"),
+        why: "строки четвёртой клавиши «Сменить регистр» стоят английскими в 64 языках до волны контролёра",
+    },
+    Untranslated {
+        ids: &[
             "IDS_TRAY_ICON_LABEL",
             "IDS_TRAY_ICON_PLAIN",
             "IDS_TRAY_ICON_FLAG",

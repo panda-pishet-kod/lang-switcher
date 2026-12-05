@@ -3644,17 +3644,7 @@ fn take_symbol_tail() -> Option<SymbolTail> {
 
         let found = (|| {
             let cache = recorder.cache();
-            let showing_map = cache.and_then(|cache| {
-                let cycle = cycle_of_cache(cache)?;
-                let origin = strokes.first()?.layout();
-                let previous = showing(
-                    &cycle,
-                    origin,
-                    recorder.cycle_position(),
-                    recorder.in_conversion(),
-                )?;
-                cache.get(previous)
-            });
+            let showing_map = showing_map_of(recorder, &strokes);
             let latin = cache
                 .and_then(|cache| cache.get(convert::FALLBACK_US).cloned())
                 .or_else(|| convert::fallback_map(convert::FALLBACK_US))?;
@@ -3662,19 +3652,7 @@ fn take_symbol_tail() -> Option<SymbolTail> {
             let tail = crate::symbols::tail_of_strokes(&strokes, showing_map, &latin)?;
             let matched = &strokes[strokes.len() - tail.strokes..];
 
-            let original = match showing_map {
-                Some(map) => {
-                    let mut units = vec![0u16; convert::max_units(matched.len())];
-                    let len = convert::convert_strokes(matched, map, &mut units).ok()?;
-                    units.truncate(len);
-                    units
-                }
-                None => matched
-                    .iter()
-                    .filter(|stroke| !stroke.is_dead())
-                    .flat_map(|stroke| stroke.produced().units().to_vec())
-                    .collect(),
-            };
+            let original = units_on_screen(matched, showing_map)?;
 
             Some(SymbolTail {
                 sign: tail.sign,
@@ -3686,6 +3664,45 @@ fn take_symbol_tail() -> Option<SymbolTail> {
         found
     })
     .flatten()
+}
+
+/// **The map of the layout the typed strokes stand in on the screen** — after a press of the first
+/// key, the layout that press put them into ([`showing`], the reading of [`take_press`]); `None` when
+/// the session has no cache or the strokes stand as typed. One body for the third key and the fourth.
+fn showing_map_of<'a>(
+    recorder: &'a crate::buffer::Recorder,
+    strokes: &[Keystroke],
+) -> Option<&'a LayoutMap> {
+    let cache = recorder.cache()?;
+    let cycle = cycle_of_cache(cache)?;
+    let origin = strokes.first()?.layout();
+    let previous = showing(
+        &cycle,
+        origin,
+        recorder.cycle_position(),
+        recorder.in_conversion(),
+    )?;
+    cache.get(previous)
+}
+
+/// **The units `strokes` stand on the screen as** — rendered in `showing_map` ([`showing_map_of`]),
+/// or as typed (a dead key alone puts nothing there). `None` — the strokes do not render in the map.
+fn units_on_screen(strokes: &[Keystroke], showing_map: Option<&LayoutMap>) -> Option<Vec<u16>> {
+    match showing_map {
+        Some(map) => {
+            let mut units = vec![0u16; convert::max_units(strokes.len())];
+            let len = convert::convert_strokes(strokes, map, &mut units).ok()?;
+            units.truncate(len);
+            Some(units)
+        }
+        None => Some(
+            strokes
+                .iter()
+                .filter(|stroke| !stroke.is_dead())
+                .flat_map(|stroke| stroke.produced().units().to_vec())
+                .collect(),
+        ),
+    }
 }
 
 /// The name the journal records a press of the third key the keystroke path refused under (a classic
@@ -3708,61 +3725,328 @@ const SYMBOLS_REFUSED_BY_KEYS: &str = "symbol replacement refused (keystroke pat
 ///
 /// Nothing of the text reaches the journal (§9): a refusal is a name and nothing beside it.
 pub fn on_replace_key() -> SymbolPress {
-    let delivery = effective_method(replacement_method());
-    let delay_ms = inter_event_delay_ms();
-
-    if let Some(mut undo) = crate::buffer::with(crate::buffer::Recorder::take_symbol_undo).flatten()
-    {
-        let result = replace_text_in(
-            &mut System::without_switch(),
-            OnScreen::of_text(undo.sign()),
-            undo.original(),
-            delay_ms,
-            delivery,
-        );
-        crate::buffer::zero_slice(core::slice::from_mut(&mut undo));
-
-        return match result {
-            Ok(replaced) if replaced.reached_the_screen() => SymbolPress::Undone,
-            _ => SymbolPress::Refused,
-        };
-    }
-
-    let Some(tail) = take_symbol_tail() else {
+    let Some(word) = replace_word() else {
         return SymbolPress::NoRule;
     };
+    let undone = word.after.is_nothing();
 
-    let mut sign: Vec<u16> = tail.sign.encode_utf16().collect();
-    let result = replace_text_in(
-        &mut System::without_switch(),
-        OnScreen::of_text(&tail.original),
-        &sign,
-        delay_ms,
-        delivery,
-    );
-
-    let press = match result {
-        Ok(replaced) if replaced.reached_the_screen() => {
-            crate::buffer::with(|recorder| {
-                recorder.reset();
-                if let Some(undo) = crate::buffer::SymbolUndo::new(&sign, &tail.original) {
-                    recorder.set_symbol_undo(undo);
-                }
-            });
-            SymbolPress::Replaced
+    match word_in(&word) {
+        Ok(()) => {
+            word.after.remember();
+            if undone {
+                SymbolPress::Undone
+            } else {
+                SymbolPress::Replaced
+            }
         }
-        Err(InjectError::KeysCannotRepeat) => {
+        Err(InjectError::KeysCannotRepeat) if !undone => {
             crate::diag::record(
                 crate::diag::Operation::from_name(SYMBOLS_REFUSED_BY_KEYS),
                 crate::diag::OsCode::NONE,
             );
             SymbolPress::Refused
         }
-        _ => SymbolPress::Refused,
+        Err(_) => SymbolPress::Refused,
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The word of an extra key — one body for the packet and for a field of this program (stage E127)
+// ---------------------------------------------------------------------------------------
+
+/// ⭐ **What the typing buffer keeps once a word of an extra key is on the screen** — FR-105, FR-106:
+/// the ring flushed (its strokes no longer describe the screen) and the way back of the third key or
+/// the circle of the fourth remembered; nothing at all after a way back. `Copy`, fixed arrays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AfterWord {
+    flush: bool,
+    symbol_undo: Option<crate::buffer::SymbolUndo>,
+    case_circle: Option<crate::buffer::CaseCircle>,
+}
+
+impl AfterWord {
+    /// Whether the word puts a replacement back — nothing to flush, nothing to keep.
+    pub fn is_nothing(&self) -> bool {
+        !self.flush
+    }
+
+    /// **The typing buffer after the screen took the word** — on the thread of the buffer.
+    pub fn remember(mut self) {
+        if self.flush {
+            crate::buffer::with(|recorder| {
+                recorder.reset();
+                if let Some(undo) = self.symbol_undo {
+                    recorder.set_symbol_undo(undo);
+                }
+                if let Some(circle) = self.case_circle {
+                    recorder.set_case_circle(circle);
+                }
+            });
+        }
+        self.forget();
+    }
+
+    /// The copies of the text it holds, zeroed (SEC-02).
+    pub fn forget(&mut self) {
+        if let Some(undo) = self.symbol_undo.as_mut() {
+            crate::buffer::zero_slice(core::slice::from_mut(undo));
+        }
+        if let Some(circle) = self.case_circle.as_mut() {
+            crate::buffer::zero_slice(core::slice::from_mut(circle));
+        }
+    }
+}
+
+/// ⭐ **What a press of an extra key does to the word typed** — FR-105, FR-106 (stage E127): `shown`
+/// stands left of the caret and is taken off, `with` goes in its place, and `after` is what the typing
+/// buffer keeps once the screen took it. One body for the packet of FR-41/FR-42 ([`on_replace_key`],
+/// [`on_case_key`]) and for a field of this program, put right by its own thread (`own_field`, stage
+/// E126). Zeroed when dropped (SEC-02).
+pub struct ExtraWord {
+    pub shown: Vec<u16>,
+    pub with: Vec<u16>,
+    pub after: AfterWord,
+}
+
+impl Drop for ExtraWord {
+    fn drop(&mut self) {
+        crate::buffer::zero_slice(&mut self.shown);
+        crate::buffer::zero_slice(&mut self.with);
+        self.after.forget();
+    }
+}
+
+/// **The word of the third key** — FR-105: right after a replacement, the sign back to what was
+/// typed (`after` keeps nothing); otherwise the rule the typing ends with, its sign in its place, and
+/// the way back kept. `None` — no rule.
+pub fn replace_word() -> Option<ExtraWord> {
+    if let Some(mut undo) = crate::buffer::with(crate::buffer::Recorder::take_symbol_undo).flatten()
+    {
+        let word = ExtraWord {
+            shown: undo.sign().to_vec(),
+            with: undo.original().to_vec(),
+            after: AfterWord::default(),
+        };
+        crate::buffer::zero_slice(core::slice::from_mut(&mut undo));
+        return Some(word);
+    }
+
+    let tail = take_symbol_tail()?;
+    let sign: Vec<u16> = tail.sign.encode_utf16().collect();
+    let after = AfterWord {
+        flush: true,
+        symbol_undo: crate::buffer::SymbolUndo::new(&sign, &tail.original),
+        case_circle: None,
     };
 
-    crate::buffer::zero_slice(&mut sign);
-    press
+    Some(ExtraWord {
+        shown: tail.original.clone(),
+        with: sign,
+        after,
+    })
+}
+
+/// **The word on the screen by the packet** — FR-40 steps 3 and 4 without step 5 ([`replace_text_in`]):
+/// `Ok` when the screen took it whole.
+fn word_in(word: &ExtraWord) -> Result<(), InjectError> {
+    let replaced = replace_text_in(
+        &mut System::without_switch(),
+        OnScreen::of_text(&word.shown),
+        &word.with,
+        inter_event_delay_ms(),
+        effective_method(replacement_method()),
+    )?;
+
+    if replaced.reached_the_screen() {
+        Ok(())
+    } else {
+        Err(InjectError::EmptyPacket)
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// FR-106 — the fourth key, «Сменить регистр» (stage E127)
+// ---------------------------------------------------------------------------------------
+
+/// ⭐ **What one press of the fourth key did on the typing-buffer path** — FR-106, stage E127.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CasePress {
+    /// The word went one step round the circle.
+    Changed,
+    /// Every state of the circle is the same text (digits, signs, a script without case), or there
+    /// is no word: nothing was touched.
+    NoCase,
+    /// The window would not take the text — the keystroke path, a packet the system did not take
+    /// whole: nothing was changed.
+    Refused,
+}
+
+/// The name the journal records a press of the fourth key the keystroke path refused under (a classic
+/// console, a viewer of AnyDesk or RustDesk) — a fact and no value (SEC-01, SEC-07).
+const CASE_REFUSED_BY_KEYS: &str = "case change refused (keystroke path)";
+
+/// **The word the first key would take, as it stands on the screen** — FR-106, п. 3 of the TZ of
+/// E127: every stroke of the buffer (FR-10 keeps one word and the spaces after it), read in the layout
+/// the first key's presses put it into ([`showing_map_of`]), or as typed. `None` — no buffer, an empty
+/// one, or strokes that do not render.
+fn take_case_word() -> Option<Vec<u16>> {
+    crate::buffer::with(|recorder| {
+        let mut strokes = vec![Keystroke::default(); recorder.len()];
+        let live = recorder.keystrokes(&mut strokes).unwrap_or(0);
+        strokes.truncate(live);
+
+        let units = units_on_screen(&strokes, showing_map_of(recorder, &strokes))
+            .filter(|units| !units.is_empty());
+
+        crate::buffer::zero_slice(&mut strokes);
+        units
+    })
+    .flatten()
+}
+
+/// ⭐ **The fourth key on the typing-buffer path** — FR-106, stage E127; what `app::window_proc` calls
+/// with `hook::WM_APP_CASE_KEY` when there is no selection to take.
+///
+/// * **A circle goes on** ([`crate::buffer::CaseCircle`], п. 6 of the TZ: only this key was pressed
+///   since) — the text of its state is taken off the screen and the text of the next state typed in
+///   its place.
+/// * **The word the first key would take** ([`take_case_word`]) — «как было»; the first state of the
+///   circle that changes it is typed in its place.
+///
+/// Either way by the packet of FR-41 or FR-42 (FR-42а's choice, FR-44's pace), and **the layout is not
+/// switched** (п. 8). Then the ring is flushed — its strokes no longer describe the screen — and the
+/// circle is remembered for the next press: [`CasePress::Changed`]. Every state the same, or no word:
+/// [`CasePress::NoCase`]. The keystroke path — the classic console and the viewers of AnyDesk and
+/// RustDesk — and a packet the system did not take whole: [`CasePress::Refused`] (п. 9: where the
+/// replacement of signs refuses, so does this).
+///
+/// Nothing of the text reaches the journal (§9): a refusal is a name and nothing beside it.
+pub fn on_case_key() -> CasePress {
+    let Some(word) = case_word() else {
+        return CasePress::NoCase;
+    };
+
+    match word_in(&word) {
+        Ok(()) => {
+            word.after.remember();
+            CasePress::Changed
+        }
+        Err(InjectError::KeysCannotRepeat) => {
+            crate::diag::record(
+                crate::diag::Operation::from_name(CASE_REFUSED_BY_KEYS),
+                crate::diag::OsCode::NONE,
+            );
+            CasePress::Refused
+        }
+        Err(_) => CasePress::Refused,
+    }
+}
+
+/// **The word of the fourth key** — FR-106: a circle going on ([`crate::buffer::CaseCircle`]: only
+/// this key was pressed since), or the word the first key would take ([`take_case_word`]) as «как
+/// было»; the text of the state the circle stands at is `shown`, the next state's `with`, and the
+/// circle at that state is kept. `None` — no word, or every state the same text.
+pub fn case_word() -> Option<ExtraWord> {
+    let circle = crate::buffer::with(crate::buffer::Recorder::take_case_circle).flatten();
+    let (mut as_was, at) = match circle {
+        Some(mut circle) => {
+            let units = circle.as_was().to_vec();
+            let at = circle.state();
+            crate::buffer::zero_slice(core::slice::from_mut(&mut circle));
+            (units, at)
+        }
+        None => (take_case_word()?, crate::case::State::AsWas),
+    };
+
+    let word = case_step_of(&as_was, at).map(|mut step| ExtraWord {
+        shown: core::mem::take(&mut step.on_screen),
+        with: core::mem::take(&mut step.typed),
+        after: AfterWord {
+            flush: true,
+            symbol_undo: None,
+            case_circle: crate::buffer::CaseCircle::new(&as_was, step.state),
+        },
+    });
+    crate::buffer::zero_slice(&mut as_was);
+    word
+}
+
+/// ⭐ **One step of the circle over the word, as units** — FR-106: the state it goes to, the units
+/// that stand on the screen now (taken off), the units typed in their place. Zeroed when dropped
+/// (SEC-02).
+pub struct CaseStep {
+    /// The state of the circle the word goes to.
+    pub state: crate::case::State,
+    /// The text of the state the circle stands at — what is on the screen and is taken off.
+    pub on_screen: Vec<u16>,
+    /// The text of the next state — what is typed.
+    pub typed: Vec<u16>,
+}
+
+impl Drop for CaseStep {
+    fn drop(&mut self) {
+        crate::buffer::zero_slice(&mut self.on_screen);
+        crate::buffer::zero_slice(&mut self.typed);
+    }
+}
+
+/// **The step of the circle begun from `as_was` and standing at `at`** — a pure function of them
+/// ([`crate::case::step`] over units). `None` — every state is the same text, or the units are no
+/// text (a lone surrogate).
+pub fn case_step_of(as_was: &[u16], at: crate::case::State) -> Option<CaseStep> {
+    let mut text = String::from_utf16(as_was).ok()?;
+    let mut on_screen = crate::case::render(&text, at);
+    let step = crate::case::step(&text, at);
+    crate::buffer::zero_string(&mut text);
+
+    let found = step.map(|(state, mut next)| {
+        let step = CaseStep {
+            state,
+            on_screen: on_screen.encode_utf16().collect(),
+            typed: next.encode_utf16().collect(),
+        };
+        crate::buffer::zero_string(&mut next);
+        step
+    });
+    crate::buffer::zero_string(&mut on_screen);
+    found
+}
+
+/// ⭐ **The caret stops of a pasted text** — FR-106, решение 208.273: what `N` × `Shift+Left` must
+/// cross to select it back. The letters of Windows ([`OnScreen::letters`]) line by line, and one stop
+/// for each line break — `\r\n` is one (Блокнот, Word and a browser field cross it with one `Left`), and
+/// so is a lone `\r` or `\n`.
+pub fn caret_stops(units: &[u16]) -> usize {
+    const CR: u16 = 0x0D;
+    const LF: u16 = 0x0A;
+
+    let mut stops = 0;
+    let mut start = 0;
+    let mut at = 0;
+
+    while at < units.len() {
+        let unit = units[at];
+
+        if unit == CR || unit == LF {
+            stops += windows_letters_in(&units[start..at]) + 1;
+            at += if unit == CR && units.get(at + 1) == Some(&LF) {
+                2
+            } else {
+                1
+            };
+            start = at;
+        } else {
+            at += 1;
+        }
+    }
+
+    stops + windows_letters_in(&units[start..])
+}
+
+/// The menu mask of **the fourth hotkey** (FR-106) — a combination with `Alt` leaves no lone `Alt` to
+/// the window in front, as the first and the third keys' do (task T-93-3).
+pub fn send_case_menu_mask() {
+    send_menu_mask_of(crate::hook::case_hotkey().1);
 }
 
 /// **What one press leaves behind in the typing buffer** — the last row of FR-10 and the position

@@ -997,11 +997,22 @@ pub const fn replace_key_press(press: crate::inject::SymbolPress) -> Press {
     }
 }
 
+/// ⭐ **The tone of a press of the fourth key on the typing path** — FR-100 (FR-106): the case changed
+/// — «чк-чк»; every state the same, or a window that would not take the text — the knock of a refusal
+/// (Э49, п. 3 and п. 4 of the TZ of E127).
+pub const fn case_key_press(press: crate::inject::CasePress) -> Press {
+    match press {
+        crate::inject::CasePress::Changed => Press::Replaced,
+        crate::inject::CasePress::NoCase | crate::inject::CasePress::Refused => Press::Refused,
+    }
+}
+
 /// **The tone of a press the selection path answers itself** — a conversion, FR-100 (Т-21-5); and,
-/// FR-105, a press of the third key, replaced or not.
+/// FR-105 and FR-106, a press of the third or the fourth key, changed or not.
 pub const fn selection_press(outcome: crate::selection::Outcome) -> Press {
     match outcome {
-        crate::selection::Outcome::SymbolsDone { replaced: false } => Press::Refused,
+        crate::selection::Outcome::SymbolsDone { replaced: false }
+        | crate::selection::Outcome::CaseDone { changed: false } => Press::Refused,
         _ => Press::Replaced,
     }
 }
@@ -3243,6 +3254,13 @@ pub fn publish_configuration(config: &settings::Config) {
     let replace = config.replace_binding().unwrap_or((0, 0));
     crate::hook::set_replace_hotkey(replace);
 
+    // ⭐ **FR-106, stage E127 — the fourth key, «Сменить регистр»**: `[case_hotkey]` while its switch
+    // is on, `(0, 0)` otherwise — off (the default), no key, a key that is no good, one whose main key
+    // the first, the second or the third holds (`Config::case_binding`). Off, the word is zero and the
+    // callback compares nothing more than at the base of the stage.
+    let case = config.case_binding().unwrap_or((0, 0));
+    crate::hook::set_case_hotkey(case);
+
     // ⭐ **Task T-95-6, решение 159.25.** The shortcut of the sticky keys of Windows — five presses
     // of `Shift` — follows the hotkey just published: off while it is the double press of `Shift`
     // (two pairs, forth and back, and the capital after them make five), given back for any other.
@@ -3253,7 +3271,8 @@ pub fn publish_configuration(config: &settings::Config) {
     crate::sticky::follow_hotkey(
         binding.is_some_and(|(_, modifiers)| double_tap(modifiers))
             || double_tap(switch.1)
-            || double_tap(replace.1),
+            || double_tap(replace.1)
+            || double_tap(case.1),
     );
 
     // Section `[replacement]` of section 7 — FR-42 and FR-44, task T-04-2. This is the only
@@ -4169,24 +4188,81 @@ unsafe extern "system" fn window_proc(
                     let _ = post_to(Role::Ui, sound_message_for(late_press(took)));
                 }
 
+                // ⭐ **Stage E127 (ТЗ Э127 п. 9) — a text field of this program in front takes the press
+                // by the road of stage E126** (`own_field::press_extra`), before the fork below: its own
+                // thread puts the field right, no packet, no clipboard. Nothing the key could change there —
+                // the knock at once; not such a field — the fork as it was. The input window only (SEC-05).
+                let own = crate::own_field::press_extra(crate::selection::Extra::Symbols);
+                if own == crate::own_field::ExtraPress::Refused {
+                    let _ = post_to(Role::Ui, sound_message_for(Press::Refused));
+                }
+
                 let (field, excluded) = crate::guard::state_now();
                 let tail_is_empty = crate::buffer::is_empty() && !crate::buffer::has_symbol_undo();
 
-                let tail = match replace_key_act(
-                    crate::buffer::is_installed(),
-                    tail_is_empty,
-                    field,
-                    excluded,
-                ) {
-                    ReplaceAct::Nothing => false,
-                    ReplaceAct::Tail => true,
-                    // Not taken (FR-65 off, a console or a viewer, our own window): the typing,
-                    // which is empty — the knock of a refusal.
-                    ReplaceAct::Selection => !crate::selection::wants_symbols_selection_path(),
-                };
+                let tail = own == crate::own_field::ExtraPress::NotHere
+                    && match replace_key_act(
+                        crate::buffer::is_installed(),
+                        tail_is_empty,
+                        field,
+                        excluded,
+                    ) {
+                        ReplaceAct::Nothing => false,
+                        ReplaceAct::Tail => true,
+                        // Not taken (FR-65 off, a console or a viewer, our own window): the typing,
+                        // which is empty — the knock of a refusal.
+                        ReplaceAct::Selection => !crate::selection::wants_symbols_selection_path(),
+                    };
 
                 if tail {
                     let press = replace_key_press(crate::inject::on_replace_key());
+                    let _ = post_to(Role::Ui, sound_message_for(press));
+                }
+            }
+
+            // ⭐ **FR-106, stage E127 — the fourth hotkey, «Сменить регистр».** The way of the third key,
+            // with the fourth's work: the menu mask, a late verdict of the first key answered, then the
+            // fork of `replace_key_act` (one body) — the word (a circle going on, or the word the first
+            // key would take: `inject::on_case_key`), or — nothing typed and no circle — the selection
+            // path with the fourth key's plan, which answers the press itself; an excluded process and
+            // a password field: nothing, and no tone. The layout is never switched (п. 8).
+            // SEC-05: the input window only, as every press.
+            if message == crate::hook::WM_APP_CASE_KEY && is_input_window(hwnd) {
+                crate::inject::send_case_menu_mask();
+
+                if let Some(took) = crate::inject::settle_late_verdict_now() {
+                    let _ = set_late_verdict_timer(false);
+                    let _ = post_to(Role::Ui, sound_message_for(late_press(took)));
+                }
+
+                // ⭐ **Stage E127 (ТЗ Э127 п. 9) — a text field of this program in front takes the press
+                // by the road of stage E126** (`own_field::press_extra`), before the fork below: its own
+                // thread puts the field right, no packet, no clipboard. Nothing the key could change there —
+                // the knock at once; not such a field — the fork as it was. The input window only (SEC-05).
+                let own = crate::own_field::press_extra(crate::selection::Extra::Case);
+                if own == crate::own_field::ExtraPress::Refused {
+                    let _ = post_to(Role::Ui, sound_message_for(Press::Refused));
+                }
+
+                let (field, excluded) = crate::guard::state_now();
+                let tail_is_empty = crate::buffer::is_empty() && !crate::buffer::has_case_circle();
+
+                let tail = own == crate::own_field::ExtraPress::NotHere
+                    && match replace_key_act(
+                        crate::buffer::is_installed(),
+                        tail_is_empty,
+                        field,
+                        excluded,
+                    ) {
+                        ReplaceAct::Nothing => false,
+                        ReplaceAct::Tail => true,
+                        // Not taken (FR-65 off, a console or a viewer, our own window): the word, which
+                        // is empty — the knock of a refusal.
+                        ReplaceAct::Selection => !crate::selection::wants_case_selection_path(),
+                    };
+
+                if tail {
+                    let press = case_key_press(crate::inject::on_case_key());
                     let _ = post_to(Role::Ui, sound_message_for(press));
                 }
             }
@@ -4397,6 +4473,12 @@ unsafe extern "system" fn window_proc(
             // opened, written or decided. SEC-01, SEC-07 — a sequence number and one of two
             // words, never a byte of the clipboard.
             let _ = crate::selection::handle_clipboard_message(hwnd, message);
+
+            // ⭐ **FR-106, решение 208.273 — the circle of the fourth key over a selection closed.** The
+            // typing buffer saw a key, a click or a change of focus and posted
+            // `selection::WM_APP_CASE_FORGET`: the text «как было» the circle kept on this thread is
+            // dropped, zeroed (SEC-02). SEC-05: a forgery makes the next press begin a new circle.
+            let _ = crate::selection::handle_case_forget(hwnd, message);
 
             // **FR-61 — task T-07-2.** The far end of the handoff the branch above made: the
             // eight steps run *here*, on the UI thread, because the clipboard primitives refuse

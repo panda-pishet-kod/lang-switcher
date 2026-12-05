@@ -976,3 +976,95 @@ fn the_groups_of_every_section_stand_a_block_apart() {
         }
     }
 }
+
+/// ⭐ **FR-106, stage E127 (208.263 (3)) — the fourth key stands in «Дополнительные клавиши» under
+/// the third**, one body (`ExtraKey`): both switches at rest, the switch of the change of case after
+/// the replacement of signs; both on — two fields and two «Задать»; the warning of turning it on takes
+/// the place of both groups; the words of section 2 of the TZ (208.264 (1)), and en.
+#[test]
+fn the_fourth_key_stands_under_the_third_in_the_extra_keys() {
+    with_product_strings();
+    let states = window_of_settings::states(Language::Ru);
+    let body = |name: &str| {
+        let (_, window) = states
+            .iter()
+            .find(|(state, _)| state == name)
+            .unwrap_or_else(|| panic!("the window has the state {name}"));
+        format!("{:?}", window.body)
+    };
+    for (id, ru, en) in [
+        (settings::IDS_CASE_LABEL, "Сменить регистр:", "Change case:"),
+        (
+            settings::IDS_CASE_HINT_OFF,
+            "По своей клавише: пРИВЕТ → ПРИВЕТ → привет → Привет.",
+            "With a key of your own: hELLO → HELLO → hello → Hello.",
+        ),
+        (
+            settings::IDS_CASE_HINT_ON,
+            "Меняет регистр выделенного или последнего слова: ВСЕ ЗАГЛАВНЫЕ → все строчные → С заглавной.",
+            "Changes the case of the selection or the last word: ALL CAPS → all lowercase → Sentence case.",
+        ),
+        (
+            settings::IDS_CASE_WARN_TITLE,
+            "Смена регистра может мешать работе",
+            "Case change can get in the way",
+        ),
+        (
+            settings::IDS_CAPTURE_TAKEN_CASE,
+            "Эта клавиша уже меняет регистр — выберите другую.",
+            "This key already changes case — choose another.",
+        ),
+        (
+            settings::IDS_STATUS_CASE_KEY,
+            "Смена регистра: {0}",
+            "Case change: {0}",
+        ),
+    ] {
+        assert_eq!(settings::text_in(Language::Ru, id), ru);
+        assert_eq!(settings::text_in(Language::En, id), en);
+    }
+    assert!(
+        settings::text_in(Language::Ru, settings::IDS_CASE_WARN_TEXT)
+            .starts_with("Клавиша смены регистра срабатывает во всех программах:"),
+        "the warning of section 2, п. 4"
+    );
+
+    let at_rest = body("settings Extra");
+    let replace = at_rest
+        .find("Toggle { id: ReplaceOn")
+        .expect("the third switch");
+    let case = at_rest
+        .find("Toggle { id: CaseOn")
+        .expect("the fourth switch");
+    assert!(
+        replace < case,
+        "the change of case under the replacement: {at_rest}"
+    );
+    assert!(
+        !at_rest.contains("id: CaseKeySet"),
+        "off: no field of the fourth key"
+    );
+
+    let both = body("settings Extra both");
+    for id in ["ReplaceKeySet", "CaseKeySet", "ReplaceOn", "CaseOn"] {
+        assert!(
+            both.contains(&format!("id: {id}")),
+            "both on: {id} — {both}"
+        );
+    }
+
+    let warning = body("settings Extra case warning");
+    assert!(
+        warning.contains("id: CaseWarnOn")
+            && warning.contains("id: CaseWarnOff")
+            && !warning.contains("id: CaseOn")
+            && !warning.contains("id: ReplaceOn"),
+        "the warning takes the place of both groups: {warning}"
+    );
+    assert!(
+        body("settings Diagnostics four keys").contains(
+            &settings::text_in(Language::Ru, settings::IDS_STATUS_CASE_KEY).replace("{0}", "F9")
+        ),
+        "«Состояние» names the fourth key"
+    );
+}

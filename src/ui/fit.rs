@@ -103,6 +103,10 @@ pub fn k_for(tag: &str, class: Class) -> f32 {
         .map_or(1.0, |(_, k)| k.of(class))
 }
 
+// ⭐ Решение 208.274 (stage E127): in 2.0.0 the table goes only down and only where the instrument
+// asks — ta and ka took the factor the instrument printed for them (0.841, the line of «Состояние»
+// with four keys); a print of the whole table would also raise az, bs, lt, mr, sk, which only a word
+// of the owner may do.
 // ⟦ The table of k — printed by `tests\ui_fit.rs` (LANGSW_UI_FIT_WRITE): the smallest factor every
 // window of the shell needs in the language and class, with both main faces, so that its content
 // still fits at a type 3 % larger. Not edited by hand; the guard of the table checks it. ⟧
@@ -446,8 +450,8 @@ pub const TABLE: &[(&str, K)] = &[
     (
         "ka",
         K {
-            narrow: 0.845,
-            ordinary: 0.845,
+            narrow: 0.841,
+            ordinary: 0.841,
             large: 0.962,
         },
     ),
