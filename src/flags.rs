@@ -1,8 +1,10 @@
 //! The flag of the layout on the tray icon — task T-119-2, решения 208.88, 208.89 (рекомендации
 //! 1–5, 7).
 //!
-//! With the setting `[general] tray_flag` on, the icon of the program becomes the flag of the
-//! country of the layout in force:
+//! With the choice «Значок в трее: Флаг» (`[general] tray_icon = "flag"`, the check box
+//! `tray_flag` of 1.9.0), the icon of the program becomes the flag of the country of the layout in
+//! force; with «Буквы» (task T-128-2) — the plate of the letters of its language, [`letters_of`],
+//! for every layout:
 //!
 //! * the country is the one Windows names for the layout's language (`en-US` → США, `en-GB` →
 //!   Великобритания) — [`face_of`];
@@ -1217,6 +1219,14 @@ pub fn face_from(country: Option<&str>, language: Option<&str>) -> Face {
         return Face::Flag(index);
     }
 
+    plate_from(language)
+}
+
+/// The plate of the letters of a language — what [`face_from`] gives a country without a flag, and
+/// the whole face of the choice «Буквы» (task T-128-2, решение 208.263 (4): the dotted letters this
+/// module draws, for every layout). The first two letters of the language (ISO 639, upper case,
+/// A–Z only); a language of which nothing is known gets a question mark — the icon is never empty.
+pub fn plate_from(language: Option<&str>) -> Face {
     let letters: String = language
         .unwrap_or_default()
         .chars()
@@ -1242,6 +1252,28 @@ pub fn face_of(layout: LayoutId) -> Face {
 /// [`face_of`] by the language identifier alone — what `tests\flags.rs` walks the registry of
 /// Windows layouts with.
 pub fn face_of_language(language_id: u16) -> Face {
+    let (country, language) = names_of_language(language_id);
+
+    face_from(country.as_deref(), language.as_deref())
+}
+
+/// What the icon shows for a layout under the choice «Буквы» — the plate of the letters of its
+/// language, a country with a flag or not (task T-128-2). The two letters are the ones a layout
+/// without a flag shows under the choice «Флаг».
+pub fn letters_of(layout: LayoutId) -> Face {
+    letters_of_language(layout.language_id())
+}
+
+/// [`letters_of`] by the language identifier alone.
+pub fn letters_of_language(language_id: u16) -> Face {
+    let (_, language) = names_of_language(language_id);
+
+    plate_from(language.as_deref())
+}
+
+/// The country (`LOCALE_SISO3166CTRYNAME`) and the language (`LOCALE_SISO639LANGNAME`) Windows
+/// names for a language identifier; `None` for what it does not name.
+fn names_of_language(language_id: u16) -> (Option<String>, Option<String>) {
     let mut locale = [0u16; 85];
 
     // SAFETY: `locale` is a live buffer of this frame, its length is the slice's, and the call
@@ -1255,7 +1287,7 @@ pub fn face_of_language(language_id: u16) -> Face {
     };
 
     if written <= 0 {
-        return face_from(None, None);
+        return (None, None);
     }
 
     let info = |kind: u32| -> Option<String> {
@@ -1275,10 +1307,10 @@ pub fn face_of_language(language_id: u16) -> Face {
         Some(String::from_utf16_lossy(&out[..units.min(out.len())]))
     };
 
-    let country = info(windows::Win32::Globalization::LOCALE_SISO3166CTRYNAME);
-    let language = info(windows::Win32::Globalization::LOCALE_SISO639LANGNAME);
-
-    face_from(country.as_deref(), language.as_deref())
+    (
+        info(windows::Win32::Globalization::LOCALE_SISO3166CTRYNAME),
+        info(windows::Win32::Globalization::LOCALE_SISO639LANGNAME),
+    )
 }
 
 // -----------------------------------------------------------------------------------------
@@ -1291,8 +1323,8 @@ const FRAME_ON_LIGHT: Rgb = Rgb(0, 0, 0);
 const FRAME_ON_DARK: Rgb = Rgb(255, 255, 255);
 const FRAME_ALPHA: f32 = 0.35;
 
-/// The plate of a country without a flag: dark with white letters on a light taskbar, light with
-/// dark letters on a dark one.
+/// The plate of the letters — a country without a flag, and every layout under the choice «Буквы»
+/// (T-128-2): dark with white letters on a light taskbar, light with dark letters on a dark one.
 const PLATE_ON_LIGHT: (Rgb, Rgb) = (Rgb(43, 47, 54), Rgb(255, 255, 255));
 const PLATE_ON_DARK: (Rgb, Rgb) = (Rgb(233, 236, 240), Rgb(27, 31, 36));
 
@@ -1769,6 +1801,23 @@ pub fn set_on(on: bool) {
 /// Whether the flag is on — any thread, one relaxed load.
 pub fn is_on() -> bool {
     FLAG_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether a list of layouts the program opened is in its session — published by the tray (the UI
+/// thread) when the session begins and ends, and read by the watcher's answers to
+/// [`WM_APP_LIST_OPEN`] and [`WM_APP_LIST_CURSOR`]: they act for a session and for nothing else
+/// (SEC-05 — a forged message outside one buys nothing). Task T-128-5: a list is opened whatever
+/// the icon, so the switch of the flag no longer says whether one is wanted.
+static LIST_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Publishes whether a list is asked for — the tray, on the UI thread.
+pub fn set_list_asked(asked: bool) {
+    LIST_ASKED.store(asked, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a list is asked for — any thread, one relaxed load.
+pub fn list_asked() -> bool {
+    LIST_ASKED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `WM_APP + 25`, posted to the UI window: re-read the layout for the flag now. The first number
@@ -2366,11 +2415,12 @@ pub(crate) fn start_list_cursor() {
 }
 
 /// One tick of [`LIST_CURSOR_TIMER_ID`] on the watcher thread — answers whether to look again.
-/// The flag gone off ends the looks; the list up → [`cursor_to_selected_row`], once.
+/// The session of the list gone ends the looks (T-128-5: [`list_asked`], whatever the icon); the
+/// list up → [`cursor_to_selected_row`], once.
 pub(crate) fn list_cursor_tick() -> bool {
     use std::sync::atomic::Ordering;
 
-    if !is_on() {
+    if !list_asked() {
         return false;
     }
 
@@ -2479,11 +2529,12 @@ fn selected_row(
 
 /// The watcher's answer to [`WM_APP_LIST_OPEN`] — Windows 11: the input indicator pressed by UI
 /// Automation `Invoke` (PROBE Э119-П, every time), or [`WM_APP_LIST_MISSING`] back to the UI thread
-/// when there is no indicator to press. Nothing when the flag went off meanwhile.
+/// when there is no indicator to press. Nothing when no session of a list is open (T-128-5:
+/// [`list_asked`], whatever the icon).
 pub(crate) fn answer_list_open() {
     use windows::Win32::UI::Accessibility::{IUIAutomationInvokePattern, UIA_InvokePatternId};
 
-    if !is_on() {
+    if !list_asked() {
         return;
     }
 

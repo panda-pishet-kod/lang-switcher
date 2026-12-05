@@ -272,6 +272,11 @@ pub enum Node<I> {
         label: String,
         options: Vec<String>,
         selected: usize,
+        /// An icon of 16 × 16 before the words of each segment, in the order of `options` — the
+        /// choice «Значок в трее» of «Общие» (T-128-3, 208.263 (5)); empty — no icons.
+        icons: Vec<SegmentIcon>,
+        /// The label «new» after the label (passport §6), as on a line with a switch.
+        badge: Option<String>,
     },
     /// A label and a choice field: the selected option shown, the list of them in a popup.
     Choice {
@@ -308,11 +313,13 @@ pub enum Node<I> {
     /// The header of the window in the corner: the program's icon, «LANG SWITCHER · `about`» and
     /// the ✕ that closes it.
     CornerHeader { about: String, close: I },
-    /// The message of the window in the corner: the picture of the window beside a title, a text
-    /// and a link.
+    /// The message of the window in the corner: the picture of the window beside a title, a text,
+    /// its second paragraph (`note`, the line of the hint about the indicator of Windows, T-128-4) and
+    /// a link.
     Message {
         title: String,
         words: String,
+        note: Option<String>,
         link: Option<(I, String)>,
     },
     /// The picture of «Обновлено»: the strip of the taskbar with the person's flag, at one moment
@@ -499,11 +506,15 @@ impl<I> Node<I> {
                 label,
                 options,
                 selected,
+                icons,
+                badge,
             } => Node::Segments {
                 id: f(id),
                 label,
                 options,
                 selected,
+                icons,
+                badge,
             },
             Node::Choice {
                 id,
@@ -550,9 +561,15 @@ impl<I> Node<I> {
                 about,
                 close: f(close),
             },
-            Node::Message { title, words, link } => Node::Message {
+            Node::Message {
                 title,
                 words,
+                note,
+                link,
+            } => Node::Message {
+                title,
+                words,
+                note,
                 link: link.map(|(id, text)| (f(id), text)),
             },
             Node::Taskbar(picture) => Node::Taskbar(picture),
@@ -670,9 +687,17 @@ impl<I> Node<I> {
                     f(Role::Small, next);
                 }
             }
-            Node::Segments { label, options, .. } => {
+            Node::Segments {
+                label,
+                options,
+                badge,
+                ..
+            } => {
                 f(Role::Body, label);
                 options.iter_mut().for_each(|option| f(Role::Body, option));
+                if let Some(badge) = badge {
+                    f(Role::Label, badge);
+                }
             }
             Node::Choice { label, options, .. } => {
                 f(Role::Body, label);
@@ -701,9 +726,17 @@ impl<I> Node<I> {
                 .iter_mut()
                 .for_each(|row| f(Role::Body, &mut row.label)),
             Node::CornerHeader { about, .. } => f(Role::CornerHeader, about),
-            Node::Message { title, words, link } => {
+            Node::Message {
+                title,
+                words,
+                note,
+                link,
+            } => {
                 f(Role::CornerTitle, title);
                 f(Role::CornerText, words);
+                if let Some(note) = note {
+                    f(Role::CornerText, note);
+                }
                 if let Some((_, link)) = link {
                     f(Role::Link, link);
                 }
@@ -765,6 +798,17 @@ impl<I> Window<I> {
         self.body.texts_mut(f);
         self.buttons.iter_mut().for_each(|node| node.texts_mut(f));
     }
+}
+
+/// The icon before the words of a segment — the choice «Значок в трее» (T-128-3, решение 208.263
+/// (5)): each choice shows itself in its real look at 16 × 16.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SegmentIcon {
+    /// The icon of the program — what the tray shows with «Обычный».
+    App,
+    /// A face of module `flags` — the flag or the plate of letters of the language of the
+    /// interface, drawn as the tray draws it.
+    Face(crate::flags::Face),
 }
 
 /// One moment of the picture of the taskbar (the mock-up of «Обновлено»): the strip of the

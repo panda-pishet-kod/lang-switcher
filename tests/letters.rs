@@ -5445,6 +5445,41 @@ fn the_link_of_the_third_key_opens_the_page_of_the_signs() {
     assert_eq!(links::symbols_url(Language::En), links::SYMBOLS_URL_EN);
 }
 
+/// ⭐ **T-128-4 (208.267): «Как скрыть РУС/ENG» on Windows 11 opens the page of the site in the
+/// reader's language** — by the rule of the page of the flag: a language with pages of its own reads
+/// `/xx/langswitcher/docs/hide-indicator/?lang=xx`, the others the side of решение 181.33; every
+/// address is one the gate lets through. The page is the site's to make: nothing here asks it to answer.
+#[test]
+fn how_to_hide_the_indicator_opens_the_page_of_the_site() {
+    for language in Language::ALL {
+        let want = match THE_OWN_PAGES.iter().find(|(own, _)| *own == language) {
+            Some((_, code)) => format!(
+                "https://panda-pishet-kod.dev/{code}/langswitcher/docs/hide-indicator/?lang={code}"
+            ),
+            None if THE_RUSSIAN_SIDE.contains(&language)
+                || THE_RUSSIAN_PAGES_TOO.contains(&language) =>
+            {
+                "https://panda-pishet-kod.dev/langswitcher/docs/hide-indicator/?lang=ru".to_owned()
+            }
+            None => "https://panda-pishet-kod.dev/en/langswitcher/docs/hide-indicator/?lang=en"
+                .to_owned(),
+        };
+        assert_eq!(links::hide_indicator_url(language), want, "{language:?}");
+        assert!(
+            links::is_allowed(links::hide_indicator_url(language)),
+            "{language:?}: the gate of open_link lets it through"
+        );
+    }
+    assert_eq!(
+        links::hide_indicator_url(Language::Ru),
+        links::HIDE_INDICATOR_URL
+    );
+    assert_eq!(
+        links::hide_indicator_url(Language::En),
+        links::HIDE_INDICATOR_URL_EN
+    );
+}
+
 /// ⭐ **Z17 (the stand of 208.207, решение 208.210): the knock of a letter does not stand over its
 /// letter.** On the stand the letter «Спасибо» opened by itself at the next quiet tick while its
 /// knock still stood in the corner and covered «Напомнить…» of the letter. Now the knock goes,

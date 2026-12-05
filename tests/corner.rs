@@ -6,6 +6,33 @@ use lang_switcher::corner::{self, ROUND_MS};
 use lang_switcher::layouts::LayoutId;
 use lang_switcher::letters::Date;
 
+/// The strings of the product binary, built beside the tests — as `tests\ui_settings.rs` takes them:
+/// this test executable carries no resource section, and without them every word is empty and a
+/// test of which string a window says would pass with any.
+fn with_product_strings() {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_AS_DATAFILE, LoadLibraryExW};
+    use windows::core::PCWSTR;
+
+    static PRODUCT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let raw = *PRODUCT.get_or_init(|| {
+        let exe = std::env::current_exe()
+            .expect("the test executable has a path")
+            .parent()
+            .and_then(std::path::Path::parent)
+            .expect("the test executable lives in <target>\\debug\\deps")
+            .join("LangSwitcher.exe");
+        let path: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: a NUL-terminated path owned by this frame; mapped for its resources only.
+        let module =
+            unsafe { LoadLibraryExW(PCWSTR(path.as_ptr()), None, LOAD_LIBRARY_AS_DATAFILE) }
+                .expect("the product binary opens as a data file");
+        module.0 as usize
+    });
+    lang_switcher::settings::set_resource_module(HMODULE(std::ptr::without_provenance_mut(raw)));
+}
+
 /// **The picture follows the mock-up's timing over its 5,6 seconds** — the flag of the first
 /// layout, the plate of «Alt + Shift» and the second flag, the cursor, the list and its hover, the
 /// first layout again.
@@ -100,7 +127,6 @@ fn what_is_new_stands_a_week() {
 fn the_two_windows_say_what_they_are_for() {
     assert_eq!(corner::TASKBAR_SETTINGS, "ms-settings:taskbar");
     assert_eq!(corner::QUIET_SECONDS, 5, "five seconds without a key");
-    assert_ne!(corner::QUIET_TIMER, corner::HINT_TIMER);
 }
 
 /// ⭐ **A second start before the first tick of the letters owes no second window** — the stand of
@@ -203,8 +229,8 @@ fn the_path_of_notify_icon_settings_is_opened_from_its_known_folder() {
 /// owner's word: «должна дождаться пока я нажму понятно или пункт будет выставлен». Until 1.8.0 every
 /// button of a window in the corner closed it, the hint's main button too (Б2 of AUDIT-180). Now the
 /// press of the hint's main button opens the page of the taskbar and the window stays; «Понятно» and
-/// the ✕ end it (the flag on the taskbar ends it too — `hint_tick`); every other window in the corner
-/// still ends on its main button.
+/// the ✕ end it (since 208.267 only they: the flag on the taskbar no longer does); every other window
+/// in the corner still ends on its main button.
 #[test]
 fn the_hint_of_the_flag_stays_after_its_main_button() {
     use lang_switcher::corner::{Action, EndBy, Press, on_press};
@@ -256,4 +282,223 @@ fn the_hint_names_the_page_of_this_windows() {
     assert_eq!(corner::hint_text_id(false), settings::IDS_HINT_TEXT_10);
     assert!(build_is_eleven("22000") && build_is_eleven(" 26100 "));
     assert!(!build_is_eleven("19045") && !build_is_eleven("21999") && !build_is_eleven(""));
+}
+
+/// ⭐ **T-128-4 (решения 208.263, 208.267): the hint says its icon and where it stands.** Under ^: the
+/// header, the title and the text of its icon (the letters say «значок с буквами») and of its
+/// Windows, the line about the indicator of Windows under the text, and three buttons —
+/// «Открыть Параметры Windows», «Как скрыть РУС/ENG», «Понятно». On the taskbar already: no word
+/// about pinning and no «Открыть Параметры Windows» — the line about the indicator is the text,
+/// «Как скрыть РУС/ENG» the main button; the same strings, none new.
+#[test]
+fn the_hint_says_its_icon_and_where_it_stands() {
+    use lang_switcher::corner::{Action, HintOf, icon_hint_content};
+    use lang_switcher::settings::{self, Language};
+
+    with_product_strings();
+    // The control: the words are there and tell the icons and the Windows apart — else every
+    // comparison below would hold for any string.
+    let ru = |id| settings::text_in(Language::Ru, id);
+    assert_eq!(ru(settings::IDS_HINT_HIDE), "Как скрыть РУС/ENG");
+    for (one, other) in [
+        (settings::IDS_HINT_TEXT, settings::IDS_HINT_TEXT_LETTERS),
+        (
+            settings::IDS_HINT_TEXT_10,
+            settings::IDS_HINT_TEXT_LETTERS_10,
+        ),
+        (settings::IDS_HINT_TEXT, settings::IDS_HINT_TEXT_10),
+        (settings::IDS_HINT_TITLE, settings::IDS_HINT_TITLE_LETTERS),
+        (settings::IDS_CORNER_FLAG, settings::IDS_CORNER_LETTERS),
+        (settings::IDS_HINT_OPEN, settings::IDS_HINT_HIDE),
+    ] {
+        assert!(
+            !ru(one).is_empty() && ru(one) != ru(other),
+            "{one} and {other} must be two words"
+        );
+    }
+
+    for language in [Language::Ru, Language::En, Language::He] {
+        let text = |id| settings::text_in(language, id);
+        for eleven in [true, false] {
+            for letters in [false, true] {
+                let at = format!("{language:?} eleven {eleven} letters {letters}");
+                let hide = (
+                    text(settings::IDS_HINT_HIDE),
+                    Action::Show(corner::hide_address(language, eleven)),
+                );
+                let ok = Some((text(settings::IDS_CORNER_OK), Action::Close));
+                let (about, title, pinning) = match (letters, eleven) {
+                    (false, true) => (
+                        settings::IDS_CORNER_FLAG,
+                        settings::IDS_HINT_TITLE,
+                        settings::IDS_HINT_TEXT,
+                    ),
+                    (false, false) => (
+                        settings::IDS_CORNER_FLAG,
+                        settings::IDS_HINT_TITLE,
+                        settings::IDS_HINT_TEXT_10,
+                    ),
+                    (true, true) => (
+                        settings::IDS_CORNER_LETTERS,
+                        settings::IDS_HINT_TITLE_LETTERS,
+                        settings::IDS_HINT_TEXT_LETTERS,
+                    ),
+                    (true, false) => (
+                        settings::IDS_CORNER_LETTERS,
+                        settings::IDS_HINT_TITLE_LETTERS,
+                        settings::IDS_HINT_TEXT_LETTERS_10,
+                    ),
+                };
+
+                let under = icon_hint_content(
+                    language,
+                    HintOf {
+                        eleven,
+                        letters,
+                        on_bar: false,
+                    },
+                );
+                assert_eq!(under.about, text(about), "{at}");
+                assert_eq!(under.title, text(title), "{at}");
+                assert_eq!(under.text, text(pinning), "{at}: the text under ^");
+                assert_eq!(
+                    under.note,
+                    Some(text(settings::IDS_HINT_INDICATOR)),
+                    "{at}: the line about the indicator under the text"
+                );
+                assert_eq!(
+                    under.main,
+                    (
+                        text(settings::IDS_HINT_OPEN),
+                        Action::Show(corner::TASKBAR_SETTINGS)
+                    ),
+                    "{at}"
+                );
+                assert_eq!(
+                    under.third,
+                    Some(hide.clone()),
+                    "{at}: «Как скрыть РУС/ENG»"
+                );
+                assert_eq!(under.second, ok, "{at}: «Понятно»");
+
+                let on_bar = icon_hint_content(
+                    language,
+                    HintOf {
+                        eleven,
+                        letters,
+                        on_bar: true,
+                    },
+                );
+                assert_eq!(on_bar.about, text(about), "{at}: on the bar");
+                assert_eq!(on_bar.title, text(title), "{at}: on the bar");
+                assert_eq!(
+                    on_bar.text,
+                    text(settings::IDS_HINT_INDICATOR),
+                    "{at}: on the bar the line about the indicator is the text"
+                );
+                assert_eq!(on_bar.note, None, "{at}: on the bar");
+                assert_eq!(
+                    on_bar.main, hide,
+                    "{at}: on the bar «Как скрыть РУС/ENG» is the main"
+                );
+                assert_eq!(on_bar.third, None, "{at}: on the bar");
+                assert_eq!(on_bar.second, ok, "{at}: on the bar");
+            }
+        }
+        assert_eq!(
+            corner::hint_content_in(language),
+            icon_hint_content(
+                language,
+                HintOf {
+                    eleven: true,
+                    letters: false,
+                    on_bar: false
+                }
+            ),
+            "{language:?}: what the instruments measure is the flag under ^ on Windows 11"
+        );
+    }
+}
+
+/// ⭐ **208.267: «Как скрыть РУС/ENG» opens where the indicator is hidden and leaves the hint up** —
+/// Windows 10: the page «Системные значки» of Windows itself, no step to the switch; Windows 11, which
+/// has no such page: the instruction of the site in the language of the program (`links`). Both
+/// buttons that open an address leave the hint up; «Понятно» and the ✕ end it.
+#[test]
+fn how_to_hide_the_indicator_opens_its_page_and_the_hint_stays() {
+    use lang_switcher::corner::{Action, EndBy, HintOf, Press, icon_hint_content, on_press};
+    use lang_switcher::letters::links;
+    use lang_switcher::settings::Language;
+    use lang_switcher::ui::windows::corner::Id;
+
+    assert_eq!(
+        corner::WIN10_HIDE,
+        r"shell:::{05d7b0f4-2121-4eff-bf6b-ed3f69b894d9}\SystemIcons"
+    );
+    for language in Language::ALL {
+        assert_eq!(corner::hide_address(language, false), corner::WIN10_HIDE);
+        assert_eq!(
+            corner::hide_address(language, true),
+            links::hide_indicator_url(language)
+        );
+    }
+
+    for eleven in [true, false] {
+        for letters in [false, true] {
+            let hide = corner::hide_address(Language::Ru, eleven);
+            let at = format!("eleven {eleven} letters {letters}");
+            let under = icon_hint_content(
+                Language::Ru,
+                HintOf {
+                    eleven,
+                    letters,
+                    on_bar: false,
+                },
+            );
+            assert_eq!(
+                on_press(&under, Id::Main),
+                Press::Open(corner::TASKBAR_SETTINGS),
+                "{at}"
+            );
+            assert_eq!(on_press(&under, Id::Third), Press::Open(hide), "{at}");
+            assert_eq!(
+                on_press(&under, Id::Second),
+                Press::End(Action::Close, EndBy::Second),
+                "{at}"
+            );
+            assert_eq!(
+                on_press(&under, Id::Close),
+                Press::End(Action::Close, EndBy::Close),
+                "{at}"
+            );
+
+            let on_bar = icon_hint_content(
+                Language::Ru,
+                HintOf {
+                    eleven,
+                    letters,
+                    on_bar: true,
+                },
+            );
+            assert_eq!(
+                on_press(&on_bar, Id::Main),
+                Press::Open(hide),
+                "{at}: on the bar"
+            );
+            assert_eq!(
+                on_press(&on_bar, Id::Third),
+                Press::Stay,
+                "{at}: on the bar, no third"
+            );
+            assert_eq!(
+                on_press(&on_bar, Id::Second),
+                Press::End(Action::Close, EndBy::Second),
+                "{at}: on the bar"
+            );
+        }
+    }
+
+    let updated = corner::release_content_in(Language::Ru, "1.7.0");
+    assert_eq!(updated.third, None, "«Обновлено» has no third button");
+    assert_eq!(on_press(&updated, Id::Third), Press::Stay);
 }

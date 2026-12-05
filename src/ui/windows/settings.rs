@@ -21,8 +21,9 @@ use crate::settings::{
     IDS_LOG_SAVE_FAILED, IDS_LOG_SAVED, IDS_MODE_CYCLE, IDS_MODE_PAIR, IDS_NEW_BADGE,
     IDS_PAIR_SOURCE, IDS_PAIR_TARGET, IDS_SELECTION_ENABLED, IDS_SETTINGS_NOT_SAVED, IDS_SOUND,
     IDS_THEME_DARK, IDS_THEME_LABEL, IDS_THEME_LIGHT, IDS_THEME_SYSTEM, IDS_TRANSLATION_REPORT,
-    IDS_TRAY_FLAG, IDS_TRAY_FLAG_HINT, IDS_UPDATES_SWITCH, IDS_WRITE_TO_AUTHOR, Language,
-    LanguageOrder, LayoutMode, LayoutRow, Modifiers, Refusal,
+    IDS_TRAY_ICON_FLAG, IDS_TRAY_ICON_LABEL, IDS_TRAY_ICON_LETTERS, IDS_TRAY_ICON_PLAIN,
+    IDS_UPDATES_SWITCH, IDS_WRITE_TO_AUTHOR, Language, LanguageOrder, LayoutMode, LayoutRow,
+    Modifiers, Refusal, TrayIcon,
 };
 use crate::settings::{
     IDS_AUTOSTART_PRESENT, IDS_CYCLE_ARROW, IDS_SECTION_DIAGNOSTICS_SUB,
@@ -35,8 +36,8 @@ use crate::settings::{
 use crate::theme::ThemeSetting;
 use crate::ui::host::{self, Content, Reply};
 use crate::ui::scene::{
-    Art, Brand, ButtonKind, Event, FieldKind, LINK_BEGIN, LINK_END, ListItem, Node, Role, Surface,
-    Window, WindowKind,
+    Art, Brand, ButtonKind, Event, FieldKind, LINK_BEGIN, LINK_END, ListItem, Node, Role,
+    SegmentIcon, Surface, Window, WindowKind,
 };
 use crate::ui::windows::tray_menu;
 use ::windows::Win32::Foundation::HWND;
@@ -56,7 +57,8 @@ pub enum Id {
     Autostart,
     Sound,
     Selection,
-    TrayFlag,
+    /// The choice «Значок в трее: Обычный | Флаг | Буквы» (T-128-3).
+    TrayIcon,
     Updates,
     Language,
     Translation,
@@ -500,16 +502,6 @@ impl Settings {
                 self.line(IDS_SELECTION_ENABLED),
                 self.config.selection.enabled,
             ),
-            Node::Toggle {
-                id: Id::TrayFlag,
-                label: self.line(IDS_TRAY_FLAG),
-                // What the flag is, under its label (Н4, the mock-up of the window).
-                hint: Some(self.line(IDS_TRAY_FLAG_HINT)),
-                on: self.config.general.tray_flag,
-                // The setting came with 1.7.0 (T-119-2); the badge «новое» stays while the
-                // window is the window of 1.8.0 (T-120-20, passport §6).
-                badge: Some(self.line(IDS_NEW_BADGE)),
-            },
             // The setting of «От автора» (T-120-20, решение 208.119): the window «Обновлено» —
             // `[letters] release_window`; the feed is not this switch (Д6).
             toggle(
@@ -518,6 +510,37 @@ impl Settings {
                 self.config.letters.release_window,
             ),
         ])];
+        // ⭐ Task T-128-3, решения 208.262 (5), 208.263 (5): the check box «Флаг раскладки в трее»
+        // became the choice «Значок в трее: Обычный | Флаг | Буквы» under the switches, heading their rows — the
+        // segments of «Одна клавиша | Две клавиши», each with its icon of 16 × 16 in its real look
+        // in the language of the interface (the icon of the program; the flag and the letters as
+        // the tray draws them), the label «новое» after the label (passport §6). The flag and the
+        // letters cannot be on at once: one choice. ⚠ No line under it (решение 208.269): with it
+        // «Общие» did not fit the window of 900 × 540 in 65 languages.
+        let chosen = self.config.general.tray_icon;
+        // The icons speak the language of the window — the language of the interface.
+        let langid = self.language.langid();
+        let tray_icon = Node::Segments {
+            id: Id::TrayIcon,
+            label: self.line(IDS_TRAY_ICON_LABEL),
+            options: [
+                IDS_TRAY_ICON_PLAIN,
+                IDS_TRAY_ICON_FLAG,
+                IDS_TRAY_ICON_LETTERS,
+            ]
+            .map(|id| self.line(id))
+            .to_vec(),
+            selected: TrayIcon::ALL
+                .iter()
+                .position(|icon| *icon == chosen)
+                .unwrap_or(0),
+            icons: vec![
+                SegmentIcon::App,
+                SegmentIcon::Face(crate::flags::face_of_language(langid)),
+                SegmentIcon::Face(crate::flags::letters_of_language(langid)),
+            ],
+            badge: Some(self.line(IDS_NEW_BADGE)),
+        };
         let mut language_column = vec![Node::Choice {
             id: Id::Language,
             label: self.line(IDS_LANGUAGE_LABEL),
@@ -554,7 +577,10 @@ impl Settings {
         // A block under the switches, half a block between the language, its button and the theme
         // (решение 208.230, AUDIT-180b Н1 «слипание убрать»): a block everywhere would push «Общие»
         // out of the least window in forty-one languages, and the table of the type size stays.
-        let mut rows = language_column;
+        // T-128-3: the choice of the tray icon heads the rows under the switches — not a block of its
+        // own: «Общие» is two blocks, the switches and the rows (208.230, the fit of the least window).
+        let mut rows = vec![tray_icon];
+        rows.extend(language_column);
         rows.push(Node::Segments {
             id: Id::Theme,
             label: self.line(IDS_THEME_LABEL),
@@ -562,6 +588,8 @@ impl Settings {
                 .map(|id| self.line(id))
                 .to_vec(),
             selected: settings::theme_combo_index(self.config.general.theme),
+            icons: Vec::new(),
+            badge: None,
         });
         nodes.push(Node::Rows(rows));
         nodes
@@ -601,6 +629,8 @@ impl Settings {
                     self.line(settings::IDS_HOTKEY_MODE_TWO),
                 ],
                 selected: usize::from(two),
+                icons: Vec::new(),
+                badge: None,
             });
         }
         if shown(CaptureTarget::Fix) {
@@ -950,6 +980,8 @@ impl Settings {
             label: String::new(),
             options: vec![self.line(IDS_MODE_PAIR), self.line(IDS_MODE_CYCLE)],
             selected: mode,
+            icons: Vec::new(),
+            badge: None,
         }];
         let labels = settings::layout_labels(&self.session, &self.session);
         if self.config.layouts.mode == LayoutMode::Pair {
@@ -1688,11 +1720,16 @@ impl Content for Settings {
                 self.ctrl_alt_warning = None;
                 self.change(|config| config.switch_hotkey.enabled = index == 1);
             }
+            // Task T-128-3: the choice of the tray icon acts at once, as the check box did.
+            Event::Selected(Id::TrayIcon, index) => {
+                if let Some(icon) = TrayIcon::ALL.get(index).copied() {
+                    self.change(|config| config.general.tray_icon = icon);
+                }
+            }
             Event::Toggled(id, on) => self.change(|config| match id {
                 Id::Autostart => config.general.autostart = on,
                 Id::Sound => config.feedback.sound = on,
                 Id::Selection => config.selection.enabled = on,
-                Id::TrayFlag => config.general.tray_flag = on,
                 Id::Updates => config.letters.release_window = on,
                 Id::Log => config.diagnostics.log_enabled = on,
                 _ => {}
@@ -2045,6 +2082,16 @@ pub fn states(language: Language) -> Vec<(String, Window<Id>)> {
     window.refused = true;
     all.push(("settings General refused".to_owned(), window.describe()));
     window.refused = false;
+    // T-128-3: the choice of the tray icon on the flag and on the letters — each with its own line
+    // under the segments, the line of the letters the longest.
+    for icon in [TrayIcon::Flag, TrayIcon::Letters] {
+        window.config.general.tray_icon = icon;
+        all.push((
+            format!("settings General {}", icon.as_config_str()),
+            window.describe(),
+        ));
+    }
+    window.config.general.tray_icon = TrayIcon::Plain;
     window.section = Section::Layouts;
     window.config.layouts.mode = LayoutMode::Cycle;
     all.push(("settings Layouts cycle".to_owned(), window.describe()));

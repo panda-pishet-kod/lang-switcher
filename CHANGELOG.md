@@ -32,6 +32,17 @@ page. Dates are the days the releases were published (UTC).
   what was typed stays while the window is open — the text of the appeal you edited too, unless you changed the
   answers it was made of. Tab goes through the fields of the step, then «Back», «Next» («Send»), and «Cancel» last;
   the buttons stay where they were.
+- The tray icon: «Tray icon: Standard | Flag | Letters» in «General» takes the place of the tick «Layout flag in
+  the tray». «Letters» shows two letters of the current layout's language (RU, EN) on a small plate, dark on a light
+  taskbar and light on a dark one — for every layout, with a flag or without. A file of 1.9.0 is read as it was: the
+  tick on is the flag, off the program's icon.
+- A left click on the tray icon opens the list of keyboard layouts of Windows whatever the icon, not only the flag;
+  the menu of the icon has «Layouts…» for the same list. Enter and Space on the icon still open the menu.
+- The small window by the tray now comes every time «Flag» or «Letters» is chosen, not only once and not only while
+  the icon is under ^, and it no longer goes by itself when the icon is put on the taskbar — it waits for «Got it» or
+  ✕. It has a word on the language indicator of Windows (ENG by the clock), which now shows the same thing twice, and
+  a button «How to hide ENG»: on Windows 10 it opens the page «System icons» of Windows, on Windows 11 the
+  instruction on the author's site. The program itself does not change that setting of Windows.
 
 ## 1.9.0 — 2026-11-27
 

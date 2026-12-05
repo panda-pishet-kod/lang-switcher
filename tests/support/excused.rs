@@ -188,6 +188,26 @@ pub const UNTRANSLATED: &[Untranslated] = &[
         decision: Some("208.264"),
         why: "строки четвёртой клавиши «Сменить регистр» стоят английскими в 64 языках до волны контролёра",
     },
+    Untranslated {
+        ids: &[
+            "IDS_TRAY_ICON_LABEL",
+            "IDS_TRAY_ICON_PLAIN",
+            "IDS_TRAY_ICON_FLAG",
+            "IDS_TRAY_ICON_LETTERS",
+            "IDS_CORNER_LETTERS",
+            "IDS_HINT_TITLE_LETTERS",
+            "IDS_HINT_TEXT_LETTERS",
+            "IDS_HINT_TEXT_LETTERS_10",
+            "IDS_HINT_INDICATOR",
+            "IDS_HINT_HIDE",
+            "IDS_MENU_LAYOUTS",
+        ],
+        languages: &[],
+        category: Some(Category::Wave),
+        until: "волна перевода 2.0.0 (строки 3440…3453, Э128)",
+        decision: Some("208.264"),
+        why: "строки значка в трее, окна-подсказки и пункта «Раскладки…» (Э128) стоят английскими в 64 языках до волны контролёра",
+    },
 ];
 
 /// The record of `records` that excuses the string `id` of the language `tag`, if there is one.

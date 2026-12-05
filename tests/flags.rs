@@ -188,6 +188,149 @@ fn a_country_without_a_flag_gets_a_plate_with_letters() {
     );
 }
 
+/// **Task T-128-2 — the choice «Буквы»: the plate of the letters of the language for every
+/// layout,** a country with a flag included (решение 208.263 (4)); the letters are the two a layout
+/// without a flag shows under «Флаг» (п. 2 of the ТЗ: «тот же код языка, что у букв сейчас»).
+///
+/// Red before (on `df30cf3`): `flags::letters_of_language` does not exist — the test does not build;
+/// the experiment of the report shows what it catches.
+#[test]
+fn the_letters_are_the_plate_of_the_language_for_every_layout() {
+    for (language, letters, flagged) in [
+        (0x0409, "EN", true),
+        (0x0419, "RU", true),
+        (0x0407, "DE", true),
+        (0x0809, "EN", true),
+        (0x0422, "UK", true),
+    ] {
+        assert_eq!(
+            flags::letters_of_language(language),
+            Face::Plate(letters.to_owned()),
+            "{language:#06X}: the letters of its language"
+        );
+        assert_eq!(
+            matches!(flags::face_of_language(language), Face::Flag(_)),
+            flagged,
+            "{language:#06X}: and under «Флаг» — its flag"
+        );
+    }
+
+    assert_eq!(flags::plate_from(Some("eo")), Face::Plate("EO".to_owned()));
+    assert_eq!(flags::plate_from(None), Face::Plate("?".to_owned()));
+}
+
+/// **Task T-128-2 — the plate of the letters at every size and on both taskbars** (п. 2 of the ТЗ,
+/// вариант А of the mock-up): 16 × 12 units in the middle of the square — two units of air above
+/// and below, nothing drawn there; rounded corners, so the corner pixel is not the full plate; dark
+/// with white letters on a light bar, light with dark letters on a dark one; at 100 % and 200 % the
+/// plate's own pixels whole.
+#[test]
+fn the_plate_of_the_letters_at_every_size_and_on_both_bars() {
+    let face = Face::Plate("RU".to_owned());
+
+    for size in [16u32, 20, 24, 32] {
+        for dark_bar in [false, true] {
+            let look = Look {
+                size,
+                paused: false,
+                unread: false,
+                dark_bar,
+            };
+            let pixels = flags::render(&face, look);
+            let scale = size as f32 / 16.0;
+            let (plate, ink) = if dark_bar {
+                ((233, 236, 240), (27, 31, 36))
+            } else {
+                ((43, 47, 54), (255, 255, 255))
+            };
+            let what = format!("{size} px, dark bar {dark_bar}");
+
+            assert_eq!(pixels.len(), (size * size) as usize, "{what}");
+
+            // The air above and below the field.
+            let top = (2.0 * scale).floor() as u32;
+            let bottom = (14.0 * scale).ceil() as u32;
+            for y in (0..top).chain(bottom..size) {
+                for x in 0..size {
+                    assert_eq!(at(&pixels, size, x, y).3, 0, "{what}: ({x}, {y}) is air");
+                }
+            }
+
+            // The plate itself, left of the letters, in the middle of the field's height.
+            let (r, g, b, a) = at(&pixels, size, (1.5 * scale) as u32, (8.0 * scale) as u32);
+            assert_eq!(
+                (r, g, b, a),
+                (plate.0, plate.1, plate.2, 255),
+                "{what}: the plate"
+            );
+
+            // A rounded corner: the corner pixel of the field is not the whole plate.
+            assert!(
+                at(&pixels, size, 0, top).3 < 255,
+                "{what}: the corner is rounded"
+            );
+
+            // The letters in the colour of the ink.
+            let inked = (0..size * size)
+                .filter(|i| {
+                    let (r, g, b, a) = at(&pixels, size, i % size, i / size);
+                    a == 255 && (r, g, b) == ink
+                })
+                .count();
+            assert!(inked as f32 >= 12.0 * scale * scale, "{what}: ink {inked}");
+
+            if size == 16 || size == 32 {
+                // At 100 % and 200 % the edges of the plate fall on whole pixels: every pixel of
+                // the field away from the rounded corners is opaque.
+                for y in top..bottom {
+                    for x in (size / 8)..(size - size / 8) {
+                        assert_eq!(at(&pixels, size, x, y).3, 255, "{what}: ({x}, {y}) whole");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// **Not a check — the plates of the mock-up (вариант А, 208.263 (4)) for the instrument of the
+/// report:** RU and EN at 16, 20, 24 and 32, light and dark, laid over the colour of the taskbar of
+/// the mock-up (#F3F3F3, #202020), one line per tile, `name r,g,b r,g,b …`. The instrument
+/// `scratchpad-E128\e128-plates.ps1` compares them with the tiles of the mock-up pixel by pixel.
+/// Run by hand: `E128_PLATES_OUT=<file> cargo test --test flags dump_the_plates_of_the_letters -- --ignored`.
+#[test]
+#[ignore = "writes a file for the instrument, not a check"]
+fn dump_the_plates_of_the_letters() {
+    let Ok(out) = std::env::var("E128_PLATES_OUT") else {
+        return;
+    };
+    let mut lines = Vec::new();
+
+    for code in ["RU", "EN"] {
+        for size in [16u32, 20, 24, 32] {
+            for (bar, dark_bar, ground) in [("light", false, 243.0), ("dark", true, 32.0)] {
+                let look = Look {
+                    size,
+                    paused: false,
+                    unread: false,
+                    dark_bar,
+                };
+                let face = flags::letters_of_language(if code == "RU" { 0x0419 } else { 0x0409 });
+                let tiles: Vec<String> = flags::render(&face, look)
+                    .iter()
+                    .map(|p| {
+                        let a = f32::from(p[3]) / 255.0;
+                        let mix = |c: u8| (f32::from(c) * a + ground * (1.0 - a)).round() as u8;
+                        format!("{},{},{}", mix(p[2]), mix(p[1]), mix(p[0]))
+                    })
+                    .collect();
+                lines.push(format!("pix-{code}-{size}-{bar} {}", tiles.join(" ")));
+            }
+        }
+    }
+
+    std::fs::write(&out, lines.join("\n")).expect("the file for the instrument is written");
+}
+
 /// **The guard of the task: every layout of the registry of Windows gives a flag or a plate.**
 /// The keys of `HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layouts` are the layouts Windows
 /// knows; the language of each is the low word of its identifier.
@@ -261,9 +404,21 @@ fn every_layout_in_the_registry_of_windows_gives_a_flag_or_a_plate() {
             Face::Flag(_) => with_flag += 1,
             Face::Plate(letters) => {
                 assert!(!letters.is_empty(), "{language:#06X}: a plate has letters");
+                // T-128-2: the choice «Буквы» shows the very plate «Флаг» shows here.
+                assert_eq!(
+                    flags::letters_of_language(*language),
+                    Face::Plate(letters.clone()),
+                    "{language:#06X}: the letters are the ones of the plate"
+                );
                 plates.push(format!("{language:04X}:{letters}"));
             }
         }
+
+        // T-128-2: under «Буквы» every layout is a plate with letters, never a flag.
+        assert!(
+            matches!(flags::letters_of_language(*language), Face::Plate(ref l) if !l.is_empty()),
+            "{language:#06X}: a plate of letters for every layout"
+        );
 
         // And every face draws.
         let pixels = flags::render(&flags::face_of_language(*language), LIGHT);
@@ -886,8 +1041,9 @@ fn the_gift_of_the_list_waits_for_the_window_and_is_given_once() {
         !body[..now].contains("crate::switch::to("),
         "no switch while waiting"
     );
+    // T-128-5: every end of a session goes through `Tray::end_list_session`.
     let ended = tail
-        .find("tray.list_session = None")
+        .find("Tray::end_list_session")
         .expect("the look «now» ends the session");
 
     assert!(ended < switch - now, "the session ends before the gift");
@@ -983,13 +1139,14 @@ fn the_cursor_waits_for_the_list_and_is_put_once() {
         );
     }
 
-    // The wiring of `list_cursor_tick`: the row only on the look «row», the flag gone off ends the
-    // looks before anything is looked at.
+    // The wiring of `list_cursor_tick`: the row only on the look «row», the session of the list gone
+    // (T-128-5: whatever the icon — the flag no longer says it) ends the looks before anything is
+    // looked at.
     let flags_rs = source("flags.rs");
     let tick = body_of(&flags_rs, "list_cursor_tick");
     let off = tick
-        .find("if !is_on()")
-        .expect("the flag off ends the looks");
+        .find("if !list_asked()")
+        .expect("the session of the list gone ends the looks");
     let row = tick.find("CursorStep::Row =>").expect("the look «row»");
     let wait = tick.find("CursorStep::Wait").expect("the look «wait»");
 

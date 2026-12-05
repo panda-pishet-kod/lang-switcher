@@ -6840,8 +6840,9 @@ const FR_94_STRINGS: [(u16, &str, &str); 284] = [
     (settings::IDS_STATUS_COPY, "Копировать", "Copy"),
     (
         settings::IDS_SECTION_GENERAL_SUB,
-        "Запуск, звук, флаг в трее, язык и вид программы",
-        "Startup, sound, tray flag, language and look",
+        // T-128-3, 208.264 (1): «значок в трее» — the choice of three took the place of the flag.
+        "Запуск, звук, значок в трее, язык и вид программы",
+        "Startup, sound, tray icon, language and look",
     ),
     (
         settings::IDS_SECTION_HOTKEY_SUB,
