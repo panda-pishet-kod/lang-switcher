@@ -53,8 +53,11 @@ page. Dates are the days the releases were published (UTC).
   twenty, a storm stops writing until a minute of quiet); two files of 256 KB, at most 512 KB, 7 days. A letter to
   the author attaches its tail.
 - Converting selected text in a busy browser no longer pastes your old clipboard instead of the conversion: the
-  program now gives your clipboard back once the application has read the paste (at most 1.5 s), not after a fixed
-  200 ms that a page with heavy scripts could outlast. Your clipboard still always comes back.
+  program now gives your clipboard back once the application has read the paste, not after a fixed 200 ms that a
+  page with heavy scripts could outlast. Where the read can be seen (Notepad, Settings), the clipboard comes back
+  right after it; where it cannot (browsers, apps of the Microsoft Store), after 1.5 s. While the paste is read, the
+  converted text goes only to the program you paste into — not to a clipboard manager or a remote desktop client;
+  an app of the Store gets it through the clipboard service of Windows. Your clipboard still always comes back.
 
 ## 1.9.0 — 2026-11-27
 

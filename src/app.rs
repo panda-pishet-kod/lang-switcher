@@ -4502,6 +4502,17 @@ unsafe extern "system" fn window_proc(
             // words, never a byte of the clipboard.
             let _ = crate::selection::handle_clipboard_message(hwnd, message);
 
+            // ⭐ **Stage E125, решение 208.278 — the clipboard asks for the text step 6 promised.**
+            // `WM_RENDERFORMAT` when the paste reads it, `WM_RENDERALLFORMATS` when the window goes
+            // with the promise unread, `WM_DESTROYCLIPBOARD` when somebody empties the clipboard.
+            // All three are sent, and step 8 lets sent messages through between its naps
+            // (`selection::let_sent_messages_through`) — that is where the read of the paste is
+            // heard. Answered only at the window that made the promise on this thread, `None` for
+            // everything else. SEC-05: see `selection::handle_render_message`.
+            if let Some(result) = crate::selection::handle_render_message(hwnd, message, wparam) {
+                return result;
+            }
+
             // ⭐ **FR-106, решение 208.273 — the circle of the fourth key over a selection closed.** The
             // typing buffer saw a key, a click or a change of focus and posted
             // `selection::WM_APP_CASE_FORGET`: the text «как было» the circle kept on this thread is
