@@ -69,6 +69,8 @@ pub fn catalogue(language: Language) -> Vec<(String, Window<u16>)> {
             "corner updated",
             crate::corner::release_content_in(language, "1.6.1"),
         ),
+        // Stage E125, task T-125-6: the window after an abnormal end of the previous run.
+        ("corner crash", crate::corner::crash_content_in(language)),
     ];
     for (name, letter) in [
         ("corner letter thanks", crate::letters::Letter::Thanks),

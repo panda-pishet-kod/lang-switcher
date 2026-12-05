@@ -697,8 +697,10 @@ fn every_language_file_holds_the_strings_of_english_and_nothing_else() {
     );
     assert_eq!(
         english.strings.len(),
-        338,
-        "stage E128: the choice «Значок в трее» of «Общие» — its label and three segments (3440…3443, \
+        348,
+        "stage E125 (T-125-6, 208.266): the window after an abnormal end — its header, title, text and «Не сейчас», \
+         the box «Сведения о сбое» and its line, the label and the foot of the journal kept on the disk, the limits under \
+         «Вести журнал» and the line of the black box (3460…3469); stage E128: the choice «Значок в трее» of «Общие» — its label and three segments (3440…3443, \
          208.263 (5); its three lines 3444…3446 left, 208.269); the entry «Раскладки…» of the menu of FR-91 (3453, 208.263 (7)); \
          the hint of the letters — its header, title and two texts, the line about the indicator of Windows and the button \
          «Как скрыть РУС/ENG» (3447…3452, T-128-4, 208.267); \

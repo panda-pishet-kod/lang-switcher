@@ -2139,6 +2139,10 @@ pub fn attach_at_via(
     // before the first tick of the letters moves the version seen; it waits for its quiet moment.
     let _ = crate::corner::plan_release_window(hwnd);
 
+    // Stage E125, task T-125-6: the start after an abnormal end of the previous run owes the window
+    // «Прошлый запуск закончился неожиданно» — it waits for its quiet moment as «Обновлено» does.
+    crate::corner::plan_crash_window(hwnd);
+
     Ok(Attachment {
         _not_send: PhantomData,
     })
@@ -2311,6 +2315,14 @@ pub fn handle_ui_message(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option
         let hwnd = with_tray(|tray| tray.hwnd)?;
         let sound = with_tray(|tray| tray.config().feedback.sound).unwrap_or(false);
         crate::corner::quiet_tick(hwnd, sound);
+        return Some(LRESULT(0));
+    }
+
+    // Stage E125, task T-125-6: the window after an abnormal end waits for its quiet moment.
+    if message == WM_TIMER && wparam.0 == crate::corner::CRASH_TIMER {
+        let hwnd = with_tray(|tray| tray.hwnd)?;
+        let sound = with_tray(|tray| tray.config().feedback.sound).unwrap_or(false);
+        crate::corner::crash_tick(hwnd, sound);
         return Some(LRESULT(0));
     }
 

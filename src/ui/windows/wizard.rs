@@ -9,10 +9,10 @@
 use crate::letters::report::{Field, Repeat, Trouble};
 use crate::letters::{self, Action, Answer, Deed, Forward, Post, Step, Wizard};
 use crate::settings::{
-    self, IDS_CLOSE, IDS_WIZARD_AND_PRESSED, IDS_WIZARD_ATTACH_FOOT, IDS_WIZARD_ATTACH_JOURNAL,
-    IDS_WIZARD_ATTACH_JOURNAL_SUB, IDS_WIZARD_ATTACH_LAYOUTS, IDS_WIZARD_ATTACH_MACHINE,
-    IDS_WIZARD_ATTACH_SETTINGS, IDS_WIZARD_BACK, IDS_WIZARD_CANCEL, IDS_WIZARD_CAPTION,
-    IDS_WIZARD_CAPTURE, IDS_WIZARD_CAPTURE_COUNT, IDS_WIZARD_CAPTURE_NOTE, IDS_WIZARD_CARD_IDEA,
+    self, IDS_CLOSE, IDS_WIZARD_AND_PRESSED, IDS_WIZARD_ATTACH_JOURNAL_SUB,
+    IDS_WIZARD_ATTACH_LAYOUTS, IDS_WIZARD_ATTACH_MACHINE, IDS_WIZARD_ATTACH_SETTINGS,
+    IDS_WIZARD_BACK, IDS_WIZARD_CANCEL, IDS_WIZARD_CAPTION, IDS_WIZARD_CAPTURE,
+    IDS_WIZARD_CAPTURE_COUNT, IDS_WIZARD_CAPTURE_NOTE, IDS_WIZARD_CARD_IDEA,
     IDS_WIZARD_CARD_IDEA_NEXT, IDS_WIZARD_CARD_IDEA_SUB, IDS_WIZARD_CARD_WRONG,
     IDS_WIZARD_CARD_WRONG_NEXT, IDS_WIZARD_CARD_WRONG_SUB, IDS_WIZARD_CONTACT,
     IDS_WIZARD_COPY_ADDRESS, IDS_WIZARD_COPY_TEXT, IDS_WIZARD_EXPECTED, IDS_WIZARD_FIELD_NORMAL,
@@ -78,6 +78,9 @@ pub enum Id {
     Cancel,
     Back,
     Next,
+    /// «Сведения о сбое» of «Что приложить?» — stage E125, task T-125-6; at the end, so that no
+    /// number above it moves.
+    Crash,
 }
 
 impl Id {
@@ -106,6 +109,7 @@ pub const ALL: &[Id] = &[
     Id::Layouts,
     Id::Settings,
     Id::Journal,
+    Id::Crash,
     Id::Proposal,
     Id::Helps,
     Id::Appeal,
@@ -349,6 +353,23 @@ impl Page {
         let attach = self.wizard.draft().attach;
         let entries = facts.journal_entries.to_string();
         let mut rows = Vec::new();
+        // Stage E125, task T-125-6 (208.266): «Сведения о сбое» first — only when the black box
+        // remembers an abnormal end; the box itself goes to the letter, seen whole at «Проверьте».
+        if !facts.crash.trim().is_empty() {
+            // 208.280: what the box adds stands on the line of the box, after a dash — a line under
+            // it did not fit 900 × 540 (the texts shortened, the type left alone). Two strings, so
+            // that a translation keeps the name of the box apart.
+            rows.push(Node::Check {
+                id: Id::Crash,
+                label: format!(
+                    "{} — {}",
+                    self.line(settings::IDS_WIZARD_ATTACH_CRASH),
+                    self.line(settings::IDS_WIZARD_ATTACH_CRASH_SUB)
+                ),
+                on: attach.crash,
+                hint: None,
+            });
+        }
         for (id, on, label, value) in [
             (
                 Id::Machine,
@@ -371,7 +392,7 @@ impl Page {
             (
                 Id::Journal,
                 attach.journal,
-                IDS_WIZARD_ATTACH_JOURNAL,
+                letters::report::journal_label(facts.journal_on_disk),
                 self.filled(IDS_WIZARD_ATTACH_JOURNAL_SUB, &[&entries]),
             ),
         ] {
@@ -387,7 +408,10 @@ impl Page {
         // AUDIT-180 М7).
         Node::Column(vec![
             Node::Fill(Box::new(Node::Group(rows))),
-            Node::Text(Role::Small, self.line(IDS_WIZARD_ATTACH_FOOT)),
+            Node::Text(
+                Role::Small,
+                self.line(letters::report::attach_foot(facts.journal_on_disk)),
+            ),
         ])
     }
 
@@ -643,11 +667,17 @@ impl Product {
             Id::Normal => wizard.set_field(Field::Normal),
             Id::Password => wizard.set_field(Field::Password),
             Id::Unknown => wizard.set_field(Field::Unknown),
-            Id::Machine | Id::Layouts | Id::Settings | Id::Journal => {
-                let index = [Id::Machine, Id::Layouts, Id::Settings, Id::Journal]
-                    .iter()
-                    .position(|box_id| *box_id == id)
-                    .unwrap_or_default();
+            Id::Machine | Id::Layouts | Id::Settings | Id::Journal | Id::Crash => {
+                let index = [
+                    Id::Machine,
+                    Id::Layouts,
+                    Id::Settings,
+                    Id::Journal,
+                    Id::Crash,
+                ]
+                .iter()
+                .position(|box_id| *box_id == id)
+                .unwrap_or_default();
                 wizard.attach(index, on);
             }
             _ => {}

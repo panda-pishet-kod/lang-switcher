@@ -605,6 +605,109 @@ fn release_ended(end: End) {
 }
 
 // -----------------------------------------------------------------------------------------
+// The window after an abnormal end — stage E125, task T-125-6 (решения 208.265 (2), 208.266)
+// -----------------------------------------------------------------------------------------
+
+/// The UI window's timer that waits for the quiet moment of the window after an abnormal end — once
+/// a second while it is due, gone the moment it is shown. Beside the timers of the journal (50, 51).
+pub const CRASH_TIMER: usize = 52;
+
+thread_local! {
+    /// The window the wizard opens on when «Написать автору…» of the window after an abnormal end
+    /// is pressed — the UI window that showed it ([`crash_tick`]); the end of a window in the corner
+    /// is told by a plain `fn`, which carries nothing.
+    static CRASH_OWNER: std::cell::Cell<Option<HWND>> = const { std::cell::Cell::new(None) };
+}
+
+/// At the start of the program (the UI thread, the tray up): when the black box of the previous run
+/// says it ended abnormally and the window was not shown within a day
+/// ([`crate::diag::blackbox::Opened::show_window`]), the UI window waits for the quiet moment, once a
+/// second — as «Обновлено» does ([`plan_release_window`]). A restart or shutdown of Windows is not
+/// an abnormal end: `WM_ENDSESSION` closes the box as the program's own exit does.
+pub fn plan_crash_window(owner: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+
+    if crash_window_is_due(crate::diag::blackbox::last_opened()) {
+        // SAFETY: the live UI window and an identifier of this module; replaced if it exists.
+        let _ = unsafe { SetTimer(Some(owner), CRASH_TIMER, QUIET_MS, None) };
+    }
+}
+
+/// Whether the start that opened the box `opened` owes the window after an abnormal end — pure, for
+/// the tests: only the box decides (an abnormal end, not shown within a day).
+pub const fn crash_window_is_due(opened: crate::diag::blackbox::Opened) -> bool {
+    opened.abnormal && opened.show_window
+}
+
+/// [`CRASH_TIMER`]: the window after an abnormal end comes when the moment is quiet — the quiet of
+/// «Обновлено» ([`QUIET_SECONDS`], `letters::moment_is_quiet_for`) — and no other window stands in
+/// the corner. Shown, the box writes that it was shown ([`crate::diag::blackbox::note_window_shown`]):
+/// not again within a day, whatever comes of it.
+pub fn crash_tick(owner: HWND, sound: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::KillTimer;
+
+    let stop = || {
+        // SAFETY: the timer of the live UI window.
+        let _ = unsafe { KillTimer(Some(owner), CRASH_TIMER) };
+    };
+
+    if !crash_window_is_due(crate::diag::blackbox::last_opened()) {
+        stop();
+        return;
+    }
+
+    if is_shown() || !crate::letters::moment_is_quiet_for(QUIET_SECONDS) {
+        return;
+    }
+
+    CRASH_OWNER.with(|slot| slot.set(Some(owner)));
+    if show(crash_content(), sound, crash_ended) {
+        if let Err(error) = crate::diag::blackbox::note_window_shown() {
+            crate::diag::record_write_refused(&error);
+        }
+        stop();
+    }
+}
+
+/// What the window after an abnormal end says, in the language of the interface.
+pub fn crash_content() -> Content {
+    crash_content_in(crate::settings::ui_language())
+}
+
+/// [`crash_content`] in `language` — the texts of section 2 of the TZ of E125 (208.266): «Написать
+/// автору…» the main button, «Не сейчас» the second; no link, no picture, no check box.
+pub fn crash_content_in(language: crate::settings::Language) -> Content {
+    use crate::settings;
+
+    let text = |id| settings::text_in(language, id);
+
+    Content {
+        about: text(settings::IDS_CORNER_CRASH),
+        title: text(settings::IDS_CRASH_TITLE),
+        text: text(settings::IDS_CRASH_TEXT),
+        note: None,
+        link: None,
+        // The window closes, and `crash_ended` opens the wizard: its first card «Программа сделала
+        // не то» is the one it opens on, and «Сведения о сбое» starts ticked.
+        main: (text(settings::IDS_WRITE_TO_AUTHOR), Action::Close),
+        second: Some((text(settings::IDS_CRASH_NOT_NOW), Action::Close)),
+        third: None,
+        picture: false,
+        check: None,
+    }
+}
+
+/// The window after an abnormal end ended: «Написать автору…» opens the wizard (FR-104) on the UI
+/// window that showed it; «Не сейчас» and the ✕ only close it.
+fn crash_ended(end: End) {
+    if end.by == EndBy::Main
+        && let Some(owner) = CRASH_OWNER.with(std::cell::Cell::get)
+    {
+        crate::letters::open_wizard(owner);
+    }
+}
+
+// -----------------------------------------------------------------------------------------
 // The hint of the tray icon — task T-119-5 (решения 208.88, 208.89 п. 6, 208.113, 208.141), the
 // icon of the letters and «Как скрыть РУС/ENG» — task T-128-4 (решения 208.263, 208.267)
 // -----------------------------------------------------------------------------------------

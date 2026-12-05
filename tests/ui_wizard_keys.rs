@@ -45,10 +45,13 @@ fn page_of(name: &str) -> Page {
 }
 
 /// Every page of the road (not the thanks, not «Не удалось отправить») after the first.
-const LATER: [&str; 6] = [
+const LATER: [&str; 8] = [
     "wizard where",
     "wizard did",
     "wizard attach",
+    // Stage E125, T-125-6 (208.266, 208.281): «Сведения о сбое» first, the full journal off and on.
+    "wizard attach crash",
+    "wizard attach crash disk",
     "wizard preview",
     "wizard idea",
     "wizard translation",
@@ -315,6 +318,8 @@ fn facts() -> Facts {
         settings: "Pause".to_owned(),
         journal: String::new(),
         journal_entries: 0,
+        crash: String::new(),
+        journal_on_disk: false,
     }
 }
 

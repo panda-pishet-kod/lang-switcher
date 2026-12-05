@@ -462,9 +462,15 @@ fn pass() -> &'static Pass {
                 // The windows that do not fit even at 12 points, and the excused: they do not hold the
                 // factor down.
                 let mut beyond: Vec<&str> = Vec::new();
+                // The excused that fit at 12 points, with the factor each needs (208.281): it is leaned
+                // on only if it needs less than the factor of the table — otherwise it is stale.
+                let mut held: Vec<(&str, f32)> = Vec::new();
                 for (name, window) in &windows {
                     for (face, text) in &texts {
                         match k_needed(window, size, rtl, text) {
+                            Some(k) if excused(name, *class, language.tag()).is_some() => {
+                                held.push((name, k));
+                            }
                             Some(k) => {
                                 if least.as_ref().is_none_or(|(known, _)| k < *known) {
                                     least = Some((k, format!("{name} ({face})")));
@@ -507,6 +513,21 @@ fn pass() -> &'static Pass {
                     k = ((k - DOWN) * 1000.0).floor() / 1000.0;
                 }
                 ks[slot] = k;
+                for (name, needed) in &held {
+                    let entry = (name.to_string(), *class, language.tag().to_owned());
+                    // Rounded down as the table is (the factor it would have held the table at).
+                    let needed = (needed * 1000.0).floor() / 1000.0;
+                    if needed + 0.0005 < k && !pass.leaned_on.contains(&entry) {
+                        pass.leaned_on.push(entry);
+                        if let Some(excuse) = excused(name, *class, language.tag()) {
+                            pass.excused.push(format!(
+                                "{}: {name}, {class:?}: needs k {needed:.3}, the table keeps {k:.3} — ИСКЛЮЧЕНИЕ: {}",
+                                language.tag(),
+                                excuse_line(excuse)
+                            ));
+                        }
+                    }
+                }
                 if k < 1.0 {
                     pass.tightest.push(format!("{} {class:?}: k {:.3} — {tightest}", language.tag(), ks[slot]));
                 }
