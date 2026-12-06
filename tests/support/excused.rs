@@ -33,62 +33,7 @@ pub struct Excuse {
 }
 
 /// **The windows excused from fitting** (208.175), each with its category and its term.
-pub const EXCUSED: &[Excuse] = &[
-    // 208.281 (1): «Диагностика» keeps the two lines of «Вести журнал» the owner chose. At the factor
-    // of the table these languages have room for one line of the stand-in: in the wave the translator
-    // first shortens the same sense, where he cannot — k goes down by the instrument for that language.
-    // The narrow class takes the ordinary factor as its ceiling (208.200) — no record of its own.
-    Excuse {
-        window: "settings Diagnostics four keys",
-        class: Class::Ordinary,
-        languages: DIAGNOSTICS_ALL,
-        category: Some(Category::Wave),
-        until: "волна переводов 2.0.0 (строки 3468, 3469)",
-        decision: Some("208.281"),
-        why: "подпись «Вести журнал» в две строки (IDS_LOG_ENABLED_SUB + IDS_BLACKBOX_NOTE) не влезает при k таблицы",
-    },
-    Excuse {
-        window: "settings Diagnostics four keys",
-        class: Class::Large,
-        languages: DIAGNOSTICS_LARGE,
-        category: Some(Category::Wave),
-        until: "волна переводов 2.0.0 (строки 3468, 3469)",
-        decision: Some("208.281"),
-        why: "подпись «Вести журнал» в две строки (IDS_LOG_ENABLED_SUB + IDS_BLACKBOX_NOTE) не влезает при k таблицы",
-    },
-    // 208.281 (2): the item «Сведения о сбое» of «Что приложить?» in one line does not fit beside the
-    // long lines of that step in ka, ml, ta — the translator shortens the strings of the step; k stays.
-    Excuse {
-        window: "wizard attach crash",
-        class: Class::Ordinary,
-        languages: &["ka", "ml", "ta"],
-        category: Some(Category::Wave),
-        until: "волна переводов 2.0.0 (строки шага «Что приложить?»)",
-        decision: Some("208.281"),
-        why: "пункт «Сведения о сбое» рядом с длинными строками шага — не хватает 17 т. по высоте",
-    },
-    Excuse {
-        window: "wizard attach crash disk",
-        class: Class::Ordinary,
-        languages: &["ka"],
-        category: Some(Category::Wave),
-        until: "волна переводов 2.0.0 (строки шага «Что приложить?»)",
-        decision: Some("208.281"),
-        why: "пункт «Сведения о сбое» с журналом на диске — IDS_WIZARD_DID_NOTE не хватает 0,5 т. по высоте",
-    },
-];
-
-/// The languages whose «Диагностика» with four keys needs a factor below the table in the ordinary
-/// class (208.281, the full pass of `ui_fit` of 2026-12-05).
-const DIAGNOSTICS_ALL: &[&str] = &[
-    "uk", "es", "pl", "uz", "uz-Cyrl", "az", "kk", "sr", "hy", "be", "tt", "sq", "nb", "lt", "lv",
-    "is", "nn",
-];
-
-/// The same in the large class.
-const DIAGNOSTICS_LARGE: &[&str] = &[
-    "uk", "es", "az", "kk", "sr", "hy", "be", "tt", "nb", "lt", "lv", "nn",
-];
+pub const EXCUSED: &[Excuse] = &[];
 
 /// The excuse of `window` at `class` in the language `tag`, if there is one.
 pub fn excused(window: &str, class: Class, tag: &str) -> Option<&'static Excuse> {
@@ -205,84 +150,7 @@ pub struct Untranslated {
 ///     why: "строки второй клавиши стоят английскими в 64 языках до волны",
 /// }
 /// ```
-pub const UNTRANSLATED: &[Untranslated] = &[
-    Untranslated {
-        ids: &[
-            "IDS_REPLACE_LABEL",
-            "IDS_REPLACE_HINT_OFF",
-            "IDS_REPLACE_HINT_ON",
-            "IDS_REPLACE_LINK",
-            "IDS_REPLACE_WARN_TITLE",
-            "IDS_REPLACE_WARN_TEXT",
-            "IDS_REPLACE_WARN_ON",
-            "IDS_REPLACE_WARN_OFF",
-            "IDS_CAPTURE_TAKEN_REPLACE",
-            "IDS_STATUS_REPLACE_KEY",
-            "IDS_GROUP_EXTRA_KEYS",
-            "IDS_SECTION_EXTRA_KEYS_SUB",
-        ],
-        languages: &[],
-        category: Some(Category::Wave),
-        until: "волна перевода 2.0.0 (строки 3386…3397, Э124)",
-        decision: Some("208.260"),
-        why: "строки третьей клавиши «Заменить знаки» и раздела «Дополнительные клавиши» (208.263) стоят английскими в 64 языках до волны контролёра",
-    },
-    Untranslated {
-        ids: &[
-            "IDS_CASE_LABEL",
-            "IDS_CASE_HINT_OFF",
-            "IDS_CASE_HINT_ON",
-            "IDS_CASE_WARN_TITLE",
-            "IDS_CASE_WARN_TEXT",
-            "IDS_CAPTURE_TAKEN_CASE",
-            "IDS_STATUS_CASE_KEY",
-        ],
-        languages: &[],
-        category: Some(Category::Wave),
-        until: "волна перевода 2.0.0 (строки 3470…3476, Э127)",
-        decision: Some("208.264"),
-        why: "строки четвёртой клавиши «Сменить регистр» стоят английскими в 64 языках до волны контролёра",
-    },
-    Untranslated {
-        ids: &[
-            "IDS_TRAY_ICON_LABEL",
-            "IDS_TRAY_ICON_PLAIN",
-            "IDS_TRAY_ICON_FLAG",
-            "IDS_TRAY_ICON_LETTERS",
-            "IDS_CORNER_LETTERS",
-            "IDS_HINT_TITLE_LETTERS",
-            "IDS_HINT_TEXT_LETTERS",
-            "IDS_HINT_TEXT_LETTERS_10",
-            "IDS_HINT_INDICATOR",
-            "IDS_HINT_HIDE",
-            "IDS_MENU_LAYOUTS",
-        ],
-        languages: &[],
-        category: Some(Category::Wave),
-        until: "волна перевода 2.0.0 (строки 3440…3453, Э128)",
-        decision: Some("208.264"),
-        why: "строки значка в трее, окна-подсказки и пункта «Раскладки…» (Э128) стоят английскими в 64 языках до волны контролёра",
-    },
-    Untranslated {
-        ids: &[
-            "IDS_CORNER_CRASH",
-            "IDS_CRASH_TITLE",
-            "IDS_CRASH_TEXT",
-            "IDS_CRASH_NOT_NOW",
-            "IDS_WIZARD_ATTACH_CRASH",
-            "IDS_WIZARD_ATTACH_CRASH_SUB",
-            "IDS_WIZARD_ATTACH_JOURNAL_DISK",
-            "IDS_WIZARD_ATTACH_FOOT_DISK",
-            "IDS_LOG_ENABLED_SUB",
-            "IDS_BLACKBOX_NOTE",
-        ],
-        languages: &[],
-        category: Some(Category::Wave),
-        until: "волна перевода 2.0.0 (строки 3460…3469, Э125)",
-        decision: Some("208.266"),
-        why: "строки окна после нештатного конца, пункта «Сведения о сбое», подписей журнала в письме и «Диагностики» (Э125) стоят английскими в 64 языках до волны контролёра",
-    },
-];
+pub const UNTRANSLATED: &[Untranslated] = &[];
 
 /// The record of `records` that excuses the string `id` of the language `tag`, if there is one.
 pub fn untranslated<'a>(

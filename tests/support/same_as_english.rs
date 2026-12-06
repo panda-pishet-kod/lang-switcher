@@ -102,4 +102,24 @@ pub const SAME_AS_ENGLISH: &[Same] = &[
         languages: &["da", "nb", "nn"],
         why: "«Send» — датское и норвежское «отправь»",
     },
+    Same {
+        id: "IDS_MENU_LAYOUTS",
+        languages: &["da", "de", "pt"],
+        why: "«Layouts…» — то же заимствование, что у IDS_GROUP_LAYOUTS этих языков (волна 2.0.0)",
+    },
+    Same {
+        id: "IDS_TRAY_ICON_PLAIN",
+        languages: &["da", "de", "fr", "it", "lb", "mt", "nb", "nn", "ro", "sv"],
+        why: "«Standard» — своё слово этих языков для обычного вида (волна 2.0.0)",
+    },
+    Same {
+        id: "IDS_TRAY_ICON_FLAG",
+        languages: &["da"],
+        why: "«Flag» — датское «флаг» (волна 2.0.0)",
+    },
+    Same {
+        id: "IDS_TRAY_ICON_LETTERS",
+        languages: &["nl"],
+        why: "«Letters» — нидерландское «буквы» (волна 2.0.0)",
+    },
 ];
