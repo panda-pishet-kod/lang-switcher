@@ -1659,10 +1659,14 @@ pub fn restore_after(
 // ⭐ Stage E125, решение 208.275 — step 8 waits for the paste to read (SPEC §10 №27)
 // ---------------------------------------------------------------------------------------
 
-/// The longest step 8 waits for the application to read what step 6 wrote — «потолок ~1,5 с,
-/// дальше — как сейчас» (решение 208.275). A delay of section 7 longer than this is the ceiling
-/// instead.
-pub const PASTE_READ_CEILING: Duration = Duration::from_millis(1500);
+/// The longest step 8 waits for the application to read what step 6 wrote — 1.0 s since решение
+/// 208.285 (1.5 s in 208.275). Browsers read the text without a window, the read cannot be told,
+/// and the snapshot goes back at the ceiling: for all of it the user's own `Ctrl+V` pastes the
+/// conversion, and Pause and the menu of the tray wait. The latest read of Opera on a busy page
+/// measured on the stand of stage E125 came 0.85 s after the paste — the ceiling stays after it,
+/// 0.15 s to spare, the price the owner accepted. A delay of section 7 longer than this is the
+/// ceiling instead.
+pub const PASTE_READ_CEILING: Duration = Duration::from_millis(1000);
 
 /// After the application closed the clipboard it read, this much quiet before the snapshot goes
 /// back: Chromium reads the list of formats and then the text, in two opens a few milliseconds

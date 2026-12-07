@@ -246,8 +246,30 @@ fn an_own_read_does_not_count() {
 /// A read still open at the ceiling does not hold the snapshot back past it.
 #[test]
 fn the_ceiling_is_the_ceiling() {
-    let (read, at) = play(&[(1400, 3000, APP, READER)], Some((1400, APP, READER)));
+    let asked = CEILING - 100;
+    let (read, at) = play(
+        &[(asked, CEILING + 1500, APP, READER)],
+        Some((asked, APP, READER)),
+    );
     assert_eq!((read, at), (PasteRead::Ceiling, CEILING));
+}
+
+/// **Решение 208.285 — the ceiling is 1.0 s, not 1.5 s** (red on 1500). A browser reads the text
+/// without a window — Opera and Edge on the stand of stage E125, §1в — so the read of the paste
+/// cannot be told, and the snapshot goes back at the ceiling; until then the user's own `Ctrl+V`
+/// pastes the conversion. The latest read of Opera on a busy page measured there came 845 ms after
+/// the paste: it is still before the ceiling — the reader got the text, the wait ended
+/// [`PasteRead::Elsewhere`], not [`PasteRead::Ceiling`] — and the snapshot is back at 1000 ms.
+#[test]
+fn the_latest_read_of_opera_comes_before_a_ceiling_of_one_second() {
+    // A reader without a window: the UI window records it as window 0 of process 0.
+    let (read, at) = play(&[], Some((845, 0, 0)));
+    assert_eq!(
+        (read, at),
+        (PasteRead::Elsewhere, 1000),
+        "решение 208.285: the ceiling is 1000 ms and the read of Opera at 845 ms comes before it"
+    );
+    assert_eq!(PASTE_READ_CEILING, Duration::from_millis(1000));
 }
 
 // ---------------------------------------------------------------------------------------
