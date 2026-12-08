@@ -1177,6 +1177,164 @@ fn the_road_of_the_fourth_key() {
     }
 }
 
+// -----------------------------------------------------------------------------------------
+// Stage E129b — the letters whose case is not one capital for one small (совет Fable, риск 4)
+// -----------------------------------------------------------------------------------------
+
+use lang_switcher::layouts::{KeyMapping, LayoutId, LayoutMap, LayoutMapBuilder, Mods};
+
+/// A synthetic layout out of `(scan, small, with Shift, with CapsLock)` rows — no layout of the machine
+/// is loaded (the owner's machine is not a stand).
+fn layout_of(id: usize, rows: &[(u16, char, char, char)]) -> LayoutMap {
+    let mut builder = LayoutMapBuilder::new(LayoutId::from_raw(id));
+    for &(scan, small, shifted, caps) in rows {
+        builder.set(scan, false, Mods::NONE, KeyMapping::from_char(small));
+        builder.set(scan, false, Mods::SHIFT, KeyMapping::from_char(shifted));
+        builder.set(scan, false, Mods::CAPS, KeyMapping::from_char(caps));
+    }
+    builder.finish()
+}
+
+/// The keys of the circle by keys, three presses from «как было»: what each press pressed.
+fn circle_by_keys(as_was: &str, map: &LayoutMap) -> Vec<(String, Vec<String>)> {
+    let as_was = units(as_was);
+    let mut at = State::AsWas;
+    let mut presses = Vec::new();
+    for _ in 0..3 {
+        let step = case_step_of(&as_was, at).expect("the word has case");
+        let mut machine = Packets::default();
+        replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&step.on_screen),
+            &step.typed,
+            map,
+            false,
+            0,
+        )
+        .expect("a packet");
+        let keys = pressed(&machine.events)
+            .into_iter()
+            .filter(|key| key != "⌫")
+            .collect();
+        presses.push((String::from_utf16_lossy(&step.typed), keys));
+        at = step.state;
+    }
+    presses
+}
+
+/// ⭐ **`ß` keeps its key without `Shift`** (stage E129b): its capital is two letters, so the circle
+/// leaves it as it is (`STRAßE`), and the key of `ß` goes without our `Shift` — with it the German
+/// layout types `?`. The case of the key is asked of the letter the key gives, not of
+/// `ch == upper(ch)`, which `ß` answers «capital». German keys: s 1F, t 14, r 13, a 1E, ß 0C, e 12.
+#[test]
+fn sharp_s_goes_round_the_circle_without_shift() {
+    let de = layout_of(
+        0x0407_0407,
+        &[
+            (0x1F, 's', 'S', 'S'),
+            (0x14, 't', 'T', 'T'),
+            (0x13, 'r', 'R', 'R'),
+            (0x1E, 'a', 'A', 'A'),
+            (0x0C, 'ß', '?', 'ß'),
+            (0x12, 'e', 'E', 'E'),
+        ],
+    );
+    let keys = |list: &[&str]| list.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        circle_by_keys("straße", &de),
+        [
+            (
+                "STRAßE".to_owned(),
+                keys(&[
+                    "⇧", "00/1F", "⇧", "00/14", "⇧", "00/13", "⇧", "00/1E", "00/0C", "⇧", "00/12"
+                ])
+            ),
+            (
+                "straße".to_owned(),
+                keys(&["00/1F", "00/14", "00/13", "00/1E", "00/0C", "00/12"])
+            ),
+            (
+                "Straße".to_owned(),
+                keys(&["⇧", "00/1F", "00/14", "00/13", "00/1E", "00/0C", "00/12"])
+            ),
+        ]
+    );
+}
+
+/// ⭐ **The Turkish `ı` and `İ` by their own keys** (stage E129b): `ı` (key 17, capital `I` with
+/// `Shift`) and `i` (key 28, capital `İ` with `Shift`) are two keys. The capital of `ı` is the `I` of
+/// its own key, the small state gives `ı` back and not `i`; the capital `İ` is `Shift` and key 28, not
+/// the `I` of key 17. l 26, k 25, s 1F, t 14, a 1E, n 31, b 30, u 16.
+#[test]
+fn turkish_dotless_and_dotted_i_keep_their_keys() {
+    let tr = layout_of(
+        0x041F_041F,
+        &[
+            (0x17, 'ı', 'I', 'I'),
+            (0x28, 'i', 'İ', 'İ'),
+            (0x26, 'l', 'L', 'L'),
+            (0x25, 'k', 'K', 'K'),
+            (0x1F, 's', 'S', 'S'),
+            (0x14, 't', 'T', 'T'),
+            (0x1E, 'a', 'A', 'A'),
+            (0x31, 'n', 'N', 'N'),
+            (0x30, 'b', 'B', 'B'),
+            (0x16, 'u', 'U', 'U'),
+        ],
+    );
+    let keys = |list: &[&str]| list.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        circle_by_keys("ılık", &tr),
+        [
+            (
+                "ILIK".to_owned(),
+                keys(&["⇧", "00/17", "⇧", "00/26", "⇧", "00/17", "⇧", "00/25"])
+            ),
+            (
+                "ılık".to_owned(),
+                keys(&["00/17", "00/26", "00/17", "00/25"])
+            ),
+            (
+                "Ilık".to_owned(),
+                keys(&["⇧", "00/17", "00/26", "00/17", "00/25"])
+            ),
+        ]
+    );
+
+    let first = &circle_by_keys("İstanbul", &tr)[0];
+    assert_eq!(first.0, "İSTANBUL");
+    assert_eq!(&first.1[..2], ["⇧", "00/28"], "İ is Shift and the key of i");
+}
+
+/// ⭐ **A letter no key of the layout types refuses the whole word, before any event** (stage
+/// E129b): the title-case `ǅ` (neither capital nor small to `is_uppercase`/`is_lowercase`) and `ß` in
+/// the US layout — the press refuses (стук FR-100), the screen is not touched.
+#[test]
+fn a_letter_without_a_key_refuses_the_circle_by_keys() {
+    let us = fallback_map(FALLBACK_US).expect("the FR-25 table carries US");
+
+    for as_was in ["ǆa", "straße", "aǅ"] {
+        let as_was = units(as_was);
+        let step = case_step_of(&as_was, State::AsWas).expect("the word has case");
+        let mut machine = Packets::default();
+        let refused = replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&step.on_screen),
+            &step.typed,
+            &us,
+            false,
+            0,
+        );
+        assert_eq!(
+            refused,
+            Err(InjectError::KeysCannotRepeat),
+            "{}",
+            String::from_utf16_lossy(&step.typed)
+        );
+        assert!(machine.events.is_empty(), "nothing erased, nothing typed");
+    }
+}
+
 /// **The circle lives while only this key is pressed** (п. 6): any key that goes down — a letter,
 /// a boundary, a command — and every flush (a click, a change of focus) close it; a modifier keeps
 /// it (the double press of `Shift` may be the fourth key itself). One forgetting for the memories of
