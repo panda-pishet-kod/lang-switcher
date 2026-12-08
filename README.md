@@ -222,8 +222,8 @@ A press replaces the combination at the end of what is typed left of the cursor 
 typed text puts it back (after a selection, `Ctrl+Z` of the program does). A combination typed with the
 same keys in the Russian layout (`(с)`) gives the symbol too. The layout is not switched. In a password
 field and in a program of «Exceptions» the key does nothing and makes no sound. In a classic console and
-in an AnyDesk or RustDesk window it changes nothing and knocks: the symbol cannot be typed there.
-Windows Terminal takes the symbols. It is not autocorrection: nothing is replaced while you type. All 30
+in a RustDesk window it changes nothing and knocks: the symbol cannot be typed there.
+Windows Terminal and an AnyDesk window take the symbols. It is not autocorrection: nothing is replaced while you type. All 30
 symbols are on the page «Which symbols are replaced»:
 https://panda-pishet-kod.dev/en/langswitcher/docs/symbols/?lang=en (the link is under the group too).
 
@@ -246,9 +246,9 @@ capital for the first letter and for the first letter after `.`, `!`, `?` or `�
 goes on while you press only this key; typing, a click or another window start a new one. Over a
 selection the changed text stays selected, so the next press goes on with it. The layout is not switched;
 letters of every script with case are changed by the defaults of Unicode, one character for one (`ß` and
-`İ` stay as they are), and scripts without case are left alone. Where it does not work is where the
-replacement of symbols does not: a password field, a program of «Exceptions», a classic console, an
-AnyDesk or RustDesk window. Section `[case_hotkey]` — as `[replace_hotkey]`.
+`İ` stay as they are), and scripts without case are left alone. It does not work in a password field,
+a program of «Exceptions» or a classic console; in AnyDesk and RustDesk windows the case is changed by
+the keys of the word. Section `[case_hotkey]` — as `[replace_hotkey]`.
 
 ## Security and trust
 
@@ -354,10 +354,13 @@ There is no other network activity. The details are in section 9 of the specific
   and legacy modes, that is your computer, and the word is fixed. In AnyDesk Remote and in RustDesk map (RustDesk's
   default), it is the remote computer, and the word stays as it was; there, run Lang Switcher on the remote computer and
   add `AnyDesk.exe` or `rustdesk.exe` to the exclusions on yours. Selected text in AnyDesk and RustDesk windows is not
-  converted: the hotkey only switches the layout there. For Windows Remote Desktop Connection, run Lang Switcher on the
-  remote computer; for TightVNC, on yours. If Lang Switcher runs on both computers, a double Shift in an AnyDesk or
-  RustDesk window reaches the remote computer only as its first tap, and one copy fixes the word: yours. In AnyDesk the
-  first word after connecting is sometimes fixed only in part, and a second press does not bring the fixed word back.
+  converted: the hotkey only switches the layout there. The replacement of symbols works in an AnyDesk window in every
+  keyboard mode; in a RustDesk window the press knocks: RustDesk does not pass ready symbols to the remote computer. The
+  change of case works in the windows of both, in every mode. In RustDesk's translate mode a hotkey with Shift
+  (`Shift+F7`, for one) does not work: RustDesk passes only F7 on to the remote computer — choose a key without Shift.
+  For Windows Remote Desktop Connection, run Lang Switcher on the remote computer; for TightVNC, on yours. If Lang
+  Switcher runs on both computers, a double Shift in an AnyDesk or RustDesk window reaches the remote computer only as its
+  first tap, and one copy fixes the word: yours; only your copy replaces symbols and changes case too.
 
 ## Reporting a problem or an idea
 
