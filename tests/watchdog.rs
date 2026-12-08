@@ -566,6 +566,29 @@ fn coalescing_keeps_the_stricter_of_two_causes() {
     assert_eq!(watchdog::pending_time(window), Some(500));
 }
 
+/// ⭐ **Stage E129 — a look of the re-check that passes on a viewer the user is typing a word into
+/// raises a request FR-14 may exempt; every other look a window change, which it may not.** The
+/// session window of AnyDesk comes forward with no event of its own, the first stroke of the first
+/// word arms the looks, and a change of window there flushed the word and parked the rest.
+#[test]
+fn a_look_passes_a_viewer_typed_into_as_a_focus_change() {
+    assert_eq!(watchdog::look_cause(true), Cause::FocusChange);
+    assert_eq!(watchdog::look_cause(false), Cause::WindowChange);
+
+    let typed_into =
+        watchdog::coalesced(0, 500, watchdog::look_cause(true)).expect("an empty cell");
+    assert!(
+        watchdog::focus_pending(typed_into),
+        "FR-14 judges it: the word stays while the user is typing"
+    );
+
+    let other = watchdog::coalesced(0, 500, watchdog::look_cause(false)).expect("an empty cell");
+    assert!(
+        !watchdog::focus_pending(other),
+        "every other look is a window change, never exempt"
+    );
+}
+
 // ---------------------------------------------------------------------------------------
 // The whole path, from a flush request to a zeroed slot
 // ---------------------------------------------------------------------------------------
@@ -4871,6 +4894,48 @@ fn the_first_stroke_of_a_word_is_wired_to_the_looks() {
         1,
         "the probe asks the watcher for the looks"
     );
+}
+
+/// ⭐ **Stage E129 — the wiring of [`watchdog::look_cause`].** The cause is right only if the looks know
+/// who armed them: the first stroke of a word marks them (`note_word_start`), a turned-away window
+/// change unmarks them (`win_event_proc`), and the look that passes a window on takes the mark and asks
+/// the class of that window (`recheck_foreground`) — and in the inject module, the text roads are the
+/// roads the extra keys take (`word_in` by `text_road`, the fourth key by `case_in`).
+#[test]
+fn the_looks_know_whether_a_word_armed_them() {
+    let watchdog_source = source_of("watchdog.rs");
+
+    let note = body_of(&watchdog_source, "pub fn note_word_start() {");
+    assert_eq!(
+        code_lines_with(note, "ARMED_BY_A_WORD.store(true").len(),
+        1,
+        "the first stroke of a word marks the looks"
+    );
+
+    let gate = body_of(
+        &watchdog_source,
+        "unsafe extern \"system\" fn win_event_proc(",
+    );
+    assert_eq!(
+        code_lines_with(gate, "ARMED_BY_A_WORD.store(false").len(),
+        1,
+        "a turned-away window change unmarks them"
+    );
+
+    let look = body_of(&watchdog_source, "pub fn recheck_foreground() -> bool {");
+    for call in [
+        "ARMED_BY_A_WORD.swap(false",
+        "is_remote_viewer(",
+        "pass_on(time, look_cause(",
+    ] {
+        assert_eq!(code_lines_with(look, call).len(), 1, "{call}");
+    }
+
+    let inject_source = source_of("inject.rs");
+    let word = body_of(&inject_source, "fn word_in(word: &ExtraWord)");
+    assert_eq!(code_lines_with(word, "text_road(").len(), 1);
+    let case = body_of(&inject_source, "pub fn on_case_key() -> CasePress {");
+    assert_eq!(code_lines_with(case, "case_in(&word)").len(), 1);
 }
 
 /// ⭐ **Stage E114, решение 208.28 — the wiring of [`watchdog::told_after`].** The automaton is right

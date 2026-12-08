@@ -3812,18 +3812,23 @@ fn the_working_buffers_are_released_through_the_volatile_zeroing() {
     // `ExtraWord` (its `Drop`: the text on the screen and the text put in) and `AfterWord::forget`
     // (the way back and the circle it carries) — four; the sign `on_replace_key` typed is the `with`
     // of an `ExtraWord` now, so the third key's five are four.
+    //
+    // ⭐ Stage E129 — one more: the strokes `replace_text_by_keys_in` types the fourth key's text with
+    // in a viewer; the `INPUT` packet of `replace_text_in` is zeroed where both text roads end, in
+    // `text_steps`.
     let zeroed = code_lines_with(&source, "buffer::zero_slice(");
 
     assert_eq!(
         zeroed.len(),
-        23,
+        24,
         "every working buffer is zeroed through the helper: {zeroed:?}"
     );
 
     for signature in [
         "pub fn replace_in_with",
         "pub fn on_hotkey",
-        "pub fn replace_text_in",
+        "fn text_steps(",
+        "pub fn replace_text_by_keys_in",
         "fn take_symbol_tail",
         "pub fn replace_word",
         "fn take_case_word",

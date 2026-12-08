@@ -1013,6 +1013,397 @@ fn the_tones_of_the_fourth_key() {
     );
 }
 
+// -----------------------------------------------------------------------------------------
+// Stage E129 — the fourth key by keys in a viewer of AnyDesk or RustDesk
+// -----------------------------------------------------------------------------------------
+
+use lang_switcher::convert::{FALLBACK_RUSSIAN, FALLBACK_US, fallback_map};
+use lang_switcher::inject::{CaseRoad, TextRoad, case_road, replace_text_by_keys_in};
+
+/// What a packet of the keystroke path pressed, in order: `Backspace` (with its scan code) as `⌫`, a
+/// key by its scan code as the code, our `Shift` around it as `⇧`; releases left out.
+fn pressed(events: &[INPUT]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(lang_switcher::inject::keyboard)
+        .filter(|key| key.dwFlags.0 & KEYEVENTF_KEYUP.0 == 0)
+        .map(|key| match (key.wVk.0, key.wScan) {
+            (0x08, 0x0E) => "⌫".to_owned(),
+            (0, 0x2A) => "⇧".to_owned(),
+            (vk, scan) => format!("{vk:02X}/{scan:02X}"),
+        })
+        .collect()
+}
+
+/// The machine with no screen that keeps the events it was handed.
+#[derive(Default)]
+struct Packets {
+    events: Vec<INPUT>,
+    switches: u32,
+}
+
+impl Environment for Packets {
+    fn held(&mut self) -> Held {
+        Held::NONE
+    }
+
+    fn send(&mut self, events: &[INPUT]) -> u32 {
+        self.events.extend_from_slice(events);
+        events.len() as u32
+    }
+
+    fn pause(&mut self, _delay_ms: u32) {}
+
+    fn switch_layout(&mut self) {
+        self.switches += 1;
+    }
+}
+
+/// ⭐ **The circle by keys** (stage E129): each press erases the characters of the state on the screen
+/// by `Backspace` with its scan code and types the keys of the next state — the same physical keys,
+/// our `Shift` before every capital; the layout is not asked. ЙЦУКЕН: п G 22, р H 23, и B 30, в D 20,
+/// е T 14, т N 31.
+#[test]
+fn a_viewer_goes_round_the_circle_by_keys() {
+    let ru = fallback_map(FALLBACK_RUSSIAN).expect("the FR-25 table carries Russian");
+    let as_was = units("привет");
+    let keys = ["00/22", "00/23", "00/30", "00/20", "00/14", "00/31"];
+
+    let mut at = State::AsWas;
+    for (expected, capitals) in [
+        ("ПРИВЕТ", [true; 6]),
+        ("привет", [false; 6]),
+        ("Привет", [true, false, false, false, false, false]),
+    ] {
+        let step = case_step_of(&as_was, at).expect("the word has case");
+        assert_eq!(step.typed, units(expected));
+
+        let mut machine = Packets::default();
+        let done = replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&step.on_screen),
+            &step.typed,
+            &ru,
+            false,
+            0,
+        )
+        .expect("a packet");
+        assert!(done.reached_the_screen());
+        assert_eq!(done.erased, 6);
+        assert_eq!(machine.switches, 0, "п. 8 — no switch");
+
+        let mut wanted = vec!["⌫".to_owned(); 6];
+        for (key, capital) in keys.iter().zip(capitals) {
+            if capital {
+                wanted.push("⇧".to_owned());
+            }
+            wanted.push((*key).to_owned());
+        }
+        assert_eq!(pressed(&machine.events), wanted, "{expected}");
+
+        at = step.state;
+    }
+}
+
+/// ⭐ **`CapsLock` on** (stage E129): the key alone gives the capital, our `Shift` the small letter.
+#[test]
+fn caps_lock_turns_the_shift_of_the_keys_round() {
+    let us = fallback_map(FALLBACK_US).expect("the FR-25 table carries US");
+    let mut machine = Packets::default();
+    replace_text_by_keys_in(
+        &mut machine,
+        OnScreen::of_text(&units("ab")),
+        &units("Ab"),
+        &us,
+        true,
+        0,
+    )
+    .expect("a packet");
+
+    assert_eq!(
+        pressed(&machine.events),
+        ["⌫", "⌫", "00/1E", "⇧", "00/30"],
+        "A without Shift, b with it"
+    );
+}
+
+/// ⭐ **A text no key types alone is refused before any event** (stage E129): a sign of no key, half of
+/// a surrogate pair.
+#[test]
+fn a_text_with_no_keys_is_refused_by_keys() {
+    let us = fallback_map(FALLBACK_US).expect("the FR-25 table carries US");
+
+    for text in [units("a©"), vec![0x61, 0xD800]] {
+        let mut machine = Packets::default();
+        let refused = replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&units("ab")),
+            &text,
+            &us,
+            false,
+            0,
+        );
+        assert_eq!(refused, Err(InjectError::KeysCannotRepeat), "{text:?}");
+        assert!(machine.events.is_empty(), "nothing erased, nothing typed");
+    }
+}
+
+/// ⭐ **The road of the fourth key** (stage E129): by keys in a viewer of AnyDesk or RustDesk under the
+/// keystroke path; the classic console refuses as before; an explicit method is its packet anywhere.
+#[test]
+fn the_road_of_the_fourth_key() {
+    for viewer in ["ad_win#2\n", "ad_win#2", "RustdeskMultiWindow"] {
+        assert_eq!(
+            case_road(Delivery::Keystrokes, Some(viewer)),
+            CaseRoad::Keys,
+            "{viewer:?}"
+        );
+    }
+
+    for other in [Some("ConsoleWindowClass"), None] {
+        assert_eq!(
+            case_road(Delivery::Keystrokes, other),
+            CaseRoad::Text(TextRoad::Packet(Delivery::Keystrokes)),
+            "{other:?}"
+        );
+    }
+
+    for delivery in [Delivery::Backspace, Delivery::Selection] {
+        assert_eq!(
+            case_road(delivery, Some("RustdeskMultiWindow")),
+            CaseRoad::Text(TextRoad::Packet(delivery)),
+            "{delivery:?}"
+        );
+    }
+}
+
+// -----------------------------------------------------------------------------------------
+// Stage E129b — the letters whose case is not one capital for one small (совет Fable, риск 4)
+// -----------------------------------------------------------------------------------------
+
+use lang_switcher::layouts::{KeyMapping, LayoutId, LayoutMap, LayoutMapBuilder, Mods};
+
+/// A synthetic layout out of `(scan, small, with Shift, with CapsLock)` rows — no layout of the machine
+/// is loaded (the owner's machine is not a stand).
+fn layout_of(id: usize, rows: &[(u16, char, char, char)]) -> LayoutMap {
+    let mut builder = LayoutMapBuilder::new(LayoutId::from_raw(id));
+    for &(scan, small, shifted, caps) in rows {
+        builder.set(scan, false, Mods::NONE, KeyMapping::from_char(small));
+        builder.set(scan, false, Mods::SHIFT, KeyMapping::from_char(shifted));
+        builder.set(scan, false, Mods::CAPS, KeyMapping::from_char(caps));
+    }
+    builder.finish()
+}
+
+/// The keys of the circle by keys, three presses from «как было»: what each press pressed.
+fn circle_by_keys(as_was: &str, map: &LayoutMap) -> Vec<(String, Vec<String>)> {
+    let as_was = units(as_was);
+    let mut at = State::AsWas;
+    let mut presses = Vec::new();
+    for _ in 0..3 {
+        let step = case_step_of(&as_was, at).expect("the word has case");
+        let mut machine = Packets::default();
+        replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&step.on_screen),
+            &step.typed,
+            map,
+            false,
+            0,
+        )
+        .expect("a packet");
+        let keys = pressed(&machine.events)
+            .into_iter()
+            .filter(|key| key != "⌫")
+            .collect();
+        presses.push((String::from_utf16_lossy(&step.typed), keys));
+        at = step.state;
+    }
+    presses
+}
+
+/// ⭐ **`ß` keeps its key without `Shift`** (stage E129b): its capital is two letters, so the circle
+/// leaves it as it is (`STRAßE`), and the key of `ß` goes without our `Shift` — with it the German
+/// layout types `?`. The case of the key is asked of the letter the key gives, not of
+/// `ch == upper(ch)`, which `ß` answers «capital». German keys: s 1F, t 14, r 13, a 1E, ß 0C, e 12.
+#[test]
+fn sharp_s_goes_round_the_circle_without_shift() {
+    let de = layout_of(
+        0x0407_0407,
+        &[
+            (0x1F, 's', 'S', 'S'),
+            (0x14, 't', 'T', 'T'),
+            (0x13, 'r', 'R', 'R'),
+            (0x1E, 'a', 'A', 'A'),
+            (0x0C, 'ß', '?', 'ß'),
+            (0x12, 'e', 'E', 'E'),
+        ],
+    );
+    let keys = |list: &[&str]| list.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        circle_by_keys("straße", &de),
+        [
+            (
+                "STRAßE".to_owned(),
+                keys(&[
+                    "⇧", "00/1F", "⇧", "00/14", "⇧", "00/13", "⇧", "00/1E", "00/0C", "⇧", "00/12"
+                ])
+            ),
+            (
+                "straße".to_owned(),
+                keys(&["00/1F", "00/14", "00/13", "00/1E", "00/0C", "00/12"])
+            ),
+            (
+                "Straße".to_owned(),
+                keys(&["⇧", "00/1F", "00/14", "00/13", "00/1E", "00/0C", "00/12"])
+            ),
+        ]
+    );
+}
+
+/// ⭐ **The Turkish `ı` and `İ` by their own keys** (stage E129b): `ı` (key 17, capital `I` with
+/// `Shift`) and `i` (key 28, capital `İ` with `Shift`) are two keys. The capital of `ı` is the `I` of
+/// its own key, the small state gives `ı` back and not `i`; the capital `İ` is `Shift` and key 28, not
+/// the `I` of key 17. l 26, k 25, s 1F, t 14, a 1E, n 31, b 30, u 16.
+#[test]
+fn turkish_dotless_and_dotted_i_keep_their_keys() {
+    let tr = layout_of(
+        0x041F_041F,
+        &[
+            (0x17, 'ı', 'I', 'I'),
+            (0x28, 'i', 'İ', 'İ'),
+            (0x26, 'l', 'L', 'L'),
+            (0x25, 'k', 'K', 'K'),
+            (0x1F, 's', 'S', 'S'),
+            (0x14, 't', 'T', 'T'),
+            (0x1E, 'a', 'A', 'A'),
+            (0x31, 'n', 'N', 'N'),
+            (0x30, 'b', 'B', 'B'),
+            (0x16, 'u', 'U', 'U'),
+        ],
+    );
+    let keys = |list: &[&str]| list.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        circle_by_keys("ılık", &tr),
+        [
+            (
+                "ILIK".to_owned(),
+                keys(&["⇧", "00/17", "⇧", "00/26", "⇧", "00/17", "⇧", "00/25"])
+            ),
+            (
+                "ılık".to_owned(),
+                keys(&["00/17", "00/26", "00/17", "00/25"])
+            ),
+            (
+                "Ilık".to_owned(),
+                keys(&["⇧", "00/17", "00/26", "00/17", "00/25"])
+            ),
+        ]
+    );
+
+    let first = &circle_by_keys("İstanbul", &tr)[0];
+    assert_eq!(first.0, "İSTANBUL");
+    assert_eq!(&first.1[..2], ["⇧", "00/28"], "İ is Shift and the key of i");
+}
+
+/// ⭐ **A letter no key of the layout types refuses the whole word, before any event** (stage
+/// E129b): the title-case `ǅ` (neither capital nor small to `is_uppercase`/`is_lowercase`) and `ß` in
+/// the US layout — the press refuses (стук FR-100), the screen is not touched.
+#[test]
+fn a_letter_without_a_key_refuses_the_circle_by_keys() {
+    let us = fallback_map(FALLBACK_US).expect("the FR-25 table carries US");
+
+    for as_was in ["ǆa", "straße", "aǅ"] {
+        let as_was = units(as_was);
+        let step = case_step_of(&as_was, State::AsWas).expect("the word has case");
+        let mut machine = Packets::default();
+        let refused = replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&step.on_screen),
+            &step.typed,
+            &us,
+            false,
+            0,
+        );
+        assert_eq!(
+            refused,
+            Err(InjectError::KeysCannotRepeat),
+            "{}",
+            String::from_utf16_lossy(&step.typed)
+        );
+        assert!(machine.events.is_empty(), "nothing erased, nothing typed");
+    }
+}
+
+/// The machine with no screen, a user holding `held`, and the answer of
+/// [`Environment::releases_by_scan`] — stage E129b.
+struct HeldPackets {
+    held: Held,
+    by_scan: bool,
+    events: Vec<INPUT>,
+}
+
+impl Environment for HeldPackets {
+    fn held(&mut self) -> Held {
+        self.held
+    }
+
+    fn send(&mut self, events: &[INPUT]) -> u32 {
+        self.events.extend_from_slice(events);
+        events.len() as u32
+    }
+
+    fn pause(&mut self, _delay_ms: u32) {}
+
+    fn releases_by_scan(&mut self) -> bool {
+        self.by_scan
+    }
+}
+
+/// The releases of a packet, in order, as `virtual key/scan code`.
+fn releases(events: &[INPUT]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(lang_switcher::inject::keyboard)
+        .filter(|key| key.dwFlags.0 & KEYEVENTF_KEYUP.0 != 0)
+        .map(|key| format!("{:02X}/{:02X}", key.wVk.0, key.wScan))
+        .collect()
+}
+
+/// ⭐ **In a viewer the `Shift` of the combination is released with its scan code** (stage E129b,
+/// совет Fable, риск 1): step 3 of FR-40 releases what the user holds before the keys go — with
+/// `wScan = 0` AnyDesk passes the release nowhere, and on the remote side the `Shift` stayed down
+/// (stand, AnyDesk Remote, `Shift+F7` held: the small state in capitals 4 of 4). So in a viewer the
+/// left `Shift` goes up as `A0/2A` and the right one as `A1/36`; elsewhere the release is as before.
+#[test]
+fn a_held_shift_is_released_by_scan_code_in_a_viewer() {
+    let us = fallback_map(FALLBACK_US).expect("the FR-25 table carries US");
+    let both = Held::LEFT_SHIFT.with(Held::RIGHT_SHIFT);
+
+    for (by_scan, wanted) in [(true, ["A0/2A", "A1/36"]), (false, ["A0/00", "A1/00"])] {
+        let mut machine = HeldPackets {
+            held: both,
+            by_scan,
+            events: Vec::new(),
+        };
+        let done = replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&units("ab")),
+            &units("ab"),
+            &us,
+            false,
+            0,
+        )
+        .expect("a packet");
+        assert_eq!(done.released, both);
+        assert_eq!(
+            &releases(&machine.events)[..2],
+            wanted,
+            "by scan: {by_scan}"
+        );
+    }
+}
+
 /// **The circle lives while only this key is pressed** (п. 6): any key that goes down — a letter,
 /// a boundary, a command — and every flush (a click, a change of focus) close it; a modifier keeps
 /// it (the double press of `Shift` may be the fourth key itself). One forgetting for the memories of

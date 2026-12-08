@@ -127,7 +127,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::convert::{self, ConvertError, Keystroke};
 use crate::hook::INJECTED_SIGNATURE;
-use crate::layouts::{self, LayoutId, LayoutMap};
+use crate::layouts::{self, LayoutId, LayoutMap, Mods};
 use crate::settings::ReplacementMethod;
 
 // ---------------------------------------------------------------------------------------
@@ -271,8 +271,9 @@ impl Modifiers {
 /// How many `INPUT` structures a modifier packet can ever need.
 pub const MODIFIER_COUNT: usize = 8;
 
-/// One row of the modifier table: the bit, the key, and whether the key is an extended one.
-type ModifierRow = (Modifiers, VIRTUAL_KEY, bool);
+/// One row of the modifier table: the bit, the key, whether the key is an extended one, and its scan
+/// code (stage E129b, [`build_release_by_scan`]).
+type ModifierRow = (Modifiers, VIRTUAL_KEY, bool, u16);
 
 /// The eight keys of FR-40 step 3, in the order they are released.
 ///
@@ -281,14 +282,14 @@ type ModifierRow = (Modifiers, VIRTUAL_KEY, bool);
 /// event the application receives names the key the user is actually holding, exactly as
 /// FR-05 requires of the recording side.
 const MODIFIER_KEYS: [ModifierRow; MODIFIER_COUNT] = [
-    (Modifiers::LEFT_SHIFT, VK_LSHIFT, false),
-    (Modifiers::RIGHT_SHIFT, VK_RSHIFT, false),
-    (Modifiers::LEFT_CTRL, VK_LCONTROL, false),
-    (Modifiers::RIGHT_CTRL, VK_RCONTROL, true),
-    (Modifiers::LEFT_ALT, VK_LMENU, false),
-    (Modifiers::RIGHT_ALT, VK_RMENU, true),
-    (Modifiers::LEFT_WIN, VK_LWIN, true),
-    (Modifiers::RIGHT_WIN, VK_RWIN, true),
+    (Modifiers::LEFT_SHIFT, VK_LSHIFT, false, 0x2A),
+    (Modifiers::RIGHT_SHIFT, VK_RSHIFT, false, 0x36),
+    (Modifiers::LEFT_CTRL, VK_LCONTROL, false, 0x1D),
+    (Modifiers::RIGHT_CTRL, VK_RCONTROL, true, 0x1D),
+    (Modifiers::LEFT_ALT, VK_LMENU, false, 0x38),
+    (Modifiers::RIGHT_ALT, VK_RMENU, true, 0x38),
+    (Modifiers::LEFT_WIN, VK_LWIN, true, 0x5B),
+    (Modifiers::RIGHT_WIN, VK_RWIN, true, 0x5C),
 ];
 
 /// Which of the eight modifier keys the user is holding **at this instant**.
@@ -319,7 +320,7 @@ const MODIFIER_KEYS: [ModifierRow; MODIFIER_COUNT] = [
 pub fn held_modifiers() -> Modifiers {
     let mut held = Modifiers::NONE;
 
-    for (bit, key, _) in MODIFIER_KEYS {
+    for (bit, key, _, _) in MODIFIER_KEYS {
         // SAFETY: `GetAsyncKeyState` takes a virtual-key code by value, returns a `SHORT`,
         // touches no memory of ours and cannot block — it reads a table the system keeps per
         // desktop. It is callable from any thread. The eight codes come from the constant
@@ -357,6 +358,41 @@ pub fn build_release(mods: Modifiers, out: &mut [INPUT]) -> Result<usize, Inject
     build_modifier_events(mods, out, true)
 }
 
+/// ⭐ **The release of [`build_release`] with the scan code of every key** — stage E129b (совет
+/// Fable, риск 1), what step 3 sends while a viewer of AnyDesk or RustDesk is in front
+/// ([`Environment::releases_by_scan`]). The same keys in the same order, the same `E0` flag, and
+/// `wScan` the key's own (`LeftShift` `2A`, `RightShift` `36`, `Ctrl` `1D`, `Alt` `38`, `Win`
+/// `5B`/`5C`): AnyDesk does not pass on an event with `wScan = 0`, and a `Shift` of the combination
+/// held while the packet goes stayed down on the remote side — the small letters of the packet came
+/// out capital (stand of E129b, AnyDesk Remote, 4 of 4). The virtual key stays, so the local state is
+/// released exactly as before.
+pub fn build_release_by_scan(mods: Modifiers, out: &mut [INPUT]) -> Result<usize, InjectError> {
+    let needed = mods.count();
+
+    if out.len() < needed {
+        return Err(InjectError::OutputTooSmall { needed });
+    }
+
+    let mut written = 0;
+
+    for (bit, key, extended, scan) in MODIFIER_KEYS {
+        if mods.contains(bit) {
+            let mut event = key_event(key, extended, true);
+            event.Anonymous = INPUT_0 {
+                ki: KEYBDINPUT {
+                    wScan: scan,
+                    // SAFETY: `key_event` built a keyboard event: the union holds `ki`.
+                    ..unsafe { event.Anonymous.ki }
+                },
+            };
+            out[written] = event;
+            written += 1;
+        }
+    }
+
+    Ok(written)
+}
+
 /// Writes a press for every key of `mods` — the inverse of [`build_release`].
 ///
 /// ⚠ **No path of the program calls it since task T-40-3** (finding С12, decision 127.2): it was
@@ -384,7 +420,7 @@ fn build_modifier_events(
 
     let mut written = 0;
 
-    for (bit, key, extended) in MODIFIER_KEYS {
+    for (bit, key, extended, _) in MODIFIER_KEYS {
         if mods.contains(bit) {
             out[written] = key_event(key, extended, up);
             written += 1;
@@ -921,6 +957,31 @@ pub fn build_replacement(
     Ok(written)
 }
 
+/// ⭐ **The packet of [`TextRoad::Characters`]** — stage E129: [`build_replacement`] whose `erase`
+/// backspaces are those of the keystroke path ([`backspace_event`]: `VK_BACK` with `wScan = 0E`), the
+/// text the same `KEYEVENTF_UNICODE` down and up per unit. As many events, the same rule for `out`
+/// too short (nothing is written), the signature of FR-03 on every one.
+///
+/// Why the scan code: the session window of AnyDesk passes on no key with `wScan = 0` (the `Backspace`
+/// of FR-41 did not reach the remote side, `reports\ANYDESK-RESEARCH.md`), and with `0E` beside
+/// `VK_BACK` it erased in all three keyboard modes (stand of E129).
+pub fn build_characters(
+    erase: usize,
+    text: &[u16],
+    out: &mut [INPUT],
+) -> Result<usize, InjectError> {
+    let written = build_replacement(erase, text, out)?;
+
+    // `build_replacement` wrote the erasure first, a down and an up per `Backspace`: the same pairs,
+    // in their places, with the scan code.
+    for pair in out[..erase * 2].chunks_exact_mut(2) {
+        pair[0] = backspace_event(false);
+        pair[1] = backspace_event(true);
+    }
+
+    Ok(written)
+}
+
 // ---------------------------------------------------------------------------------------
 // FR-42 — the compatibility mode, through a selection
 // ---------------------------------------------------------------------------------------
@@ -1398,10 +1459,13 @@ const RUSTDESK_VIEWER_CLASS: &str = "RustdeskMultiWindow";
 /// Windows 10). A rule of «digits and nothing else» did not know the window, and the press went the
 /// path of FR-42: `приветghbdtn`, 4 of 4.
 pub fn is_remote_viewer(class: &str) -> bool {
-    if class.eq_ignore_ascii_case(RUSTDESK_VIEWER_CLASS) {
-        return true;
-    }
+    class.eq_ignore_ascii_case(RUSTDESK_VIEWER_CLASS) || is_anydesk_viewer(class)
+}
 
+/// ⭐ **Whether `class` is the session window of AnyDesk** — `ad_win#` followed by one or more decimal
+/// digits and, at most, one line feed ([`is_remote_viewer`]'s half of AnyDesk); case-insensitively.
+/// Stage E129: the one viewer that passes on ready characters — see [`takes_characters`].
+pub fn is_anydesk_viewer(class: &str) -> bool {
     let prefix = ANYDESK_VIEWER_PREFIX.len();
 
     if !class
@@ -1416,6 +1480,112 @@ pub fn is_remote_viewer(class: &str) -> bool {
         .unwrap_or(&class[prefix..]);
 
     !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// ⭐ **Whether a window of `class`, one of the keystroke path, takes a text by ready characters** —
+/// stage E129, решение 208.288: the session window of AnyDesk ([`is_anydesk_viewer`]), and no other.
+///
+/// The third and the fourth key type a text the keys of the user cannot give (`©`, `¾`, `→`), so in a
+/// window of the keystroke path they had nothing to type with and refused. What the stand of E129
+/// measured (`reports\ITOG-E129.md`, a packet like the product's into the viewer, Блокнот on the remote
+/// side):
+///
+/// * **AnyDesk 9.8.5** — `KEYEVENTF_UNICODE` units and `Backspace` with its scan code reach the remote
+///   side in all three keyboard modes (Auto, Local, Remote) and with the layouts of the two sides the
+///   same or different: `a b ⌫ © ¾ → п Ж Q ( c )` came as `a©¾→пЖQ(c)`, 7 of 7;
+/// * **RustDesk 1.5.3** — the units come as garbage in all three modes (translate `` `.q'` ``, legacy
+///   `1.q3`, map `` `'` ``): it takes the low byte of a unit for a key;
+/// * **the classic console** — does not take `KEYEVENTF_UNICODE` at all (stage Э92).
+///
+/// The `Backspace` stays the one of [`backspace_event`]: AnyDesk drops a key with `wScan = 0`.
+pub fn takes_characters(class: &str) -> bool {
+    is_anydesk_viewer(class)
+}
+
+/// ⭐ **The road a text of the third or the fourth key takes in a window** — stage E129.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextRoad {
+    /// The packet the delivery names: FR-41 or FR-42 ([`build_packet`]); the keystroke path refuses
+    /// ([`InjectError::KeysCannotRepeat`]) before any event.
+    Packet(Delivery),
+    /// ⭐ A window of the keystroke path that takes ready characters ([`takes_characters`]): the packet
+    /// of FR-41 whose `Backspace` carries its scan code ([`build_characters`]).
+    Characters,
+}
+
+impl From<Delivery> for TextRoad {
+    fn from(delivery: Delivery) -> Self {
+        Self::Packet(delivery)
+    }
+}
+
+/// ⭐ **The road of the fourth key in a window** — stage E129: the road of its text ([`TextRoad`]), or
+/// [`CaseRoad::Keys`] — the keys that type the next state of the circle in the layout of the window
+/// ([`strokes_of_text`], [`replace_text_by_keys_in`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaseRoad {
+    /// The text of the next state as the third key types a sign ([`text_road`]).
+    Text(TextRoad),
+    /// ⭐ A viewer of AnyDesk or RustDesk ([`is_remote_viewer`]): `Backspace` × N with their scan code
+    /// and the keys of the next state with a `Shift` of ours, by their scan codes.
+    Keys,
+}
+
+/// **The road of the fourth key in the window of class `class`, the press resolved to `delivery`** —
+/// stage E129. The keystroke path in a viewer of AnyDesk or RustDesk changes the case **by keys**, in
+/// every keyboard mode of both: whichever side turns keys into letters, `Shift` makes the capital
+/// there, and nothing on the screen is replaced by what this program read in its own layout (in
+/// AnyDesk Remote and RustDesk map with two different layouts the two differ). Measured (stand of
+/// E129): keys by scan code with a `Shift` of ours and `Backspace` with its scan code reach the remote
+/// side in RustDesk translate, legacy and map (`aGhB`); in AnyDesk — the keystroke path of stage E122.
+/// Every other window is its text's road ([`text_road`]).
+pub fn case_road(delivery: Delivery, class: Option<&str>) -> CaseRoad {
+    match (delivery, class) {
+        (Delivery::Keystrokes, Some(class)) if is_remote_viewer(class) => CaseRoad::Keys,
+        (delivery, class) => CaseRoad::Text(text_road(delivery, class)),
+    }
+}
+
+/// ⭐ **The strokes that type `text` in the layout of `map`** — stage E129, the keys of
+/// [`CaseRoad::Keys`]. For every unit, the key [`LayoutMap::find_key`] names for its character, with
+/// our `Shift` or without — the one that gives exactly that unit with `CapsLock` as `caps` says
+/// ([`crate::hook::caps_lock_on`]). `None` — a unit no key of the layout types alone: half of a
+/// surrogate pair, a character under `AltGr` or on the level of the layout, or one the key gives only
+/// with the other state of `CapsLock`: the press refuses ([`InjectError::KeysCannotRepeat`]).
+pub fn strokes_of_text(text: &[u16], map: &LayoutMap, caps: bool) -> Option<Vec<Keystroke>> {
+    text.iter()
+        .map(|&unit| {
+            let ch = char::from_u32(u32::from(unit))?;
+            let key = map.find_key(ch)?;
+
+            if key.mods.altgr() || key.mods.level() {
+                return None;
+            }
+
+            [false, true]
+                .into_iter()
+                .map(|shift| {
+                    Keystroke::recorded_in(
+                        map,
+                        key.scan,
+                        key.extended,
+                        Mods::new(shift, caps, false),
+                    )
+                })
+                .find(|stroke| !stroke.is_dead() && stroke.produced().units() == [unit])
+        })
+        .collect()
+}
+
+/// **The road of a text in the window of class `class`, the press resolved to `delivery`** — the pure
+/// half of stage E129. The keystroke path in a window that [`takes_characters`] is
+/// [`TextRoad::Characters`]; every other answer is the packet of `delivery` as before — an explicit
+/// method of section 7 included, which stays the manual override it always was.
+pub fn text_road(delivery: Delivery, class: Option<&str>) -> TextRoad {
+    match (delivery, class) {
+        (Delivery::Keystrokes, Some(class)) if takes_characters(class) => TextRoad::Characters,
+        (delivery, _) => TextRoad::Packet(delivery),
+    }
 }
 
 /// **What a press really runs** — the method of FR-42 and FR-42а resolved, and the one path the
@@ -1596,23 +1766,24 @@ pub fn window_class(window: HWND) -> Option<String> {
 /// the manual override it always was, `KEYEVENTF_UNICODE` included.
 pub fn effective_method(configured: ReplacementMethod) -> Delivery {
     match configured {
-        ReplacementMethod::Auto => {
-            // SAFETY: `GetForegroundWindow` takes no arguments, returns a handle by value and
-            // touches no memory of ours; callable from any thread.
-            let foreground = unsafe { GetForegroundWindow() };
-
-            let class = if foreground.is_invalid() {
-                // Zero outcome 1 of FR-42а: there is no foreground window at all — the
-                // documented NULL return, seen around desktop switches and lock screens.
-                // `None` reaches the `_` arm of `resolve_auto`: the `Selection` path.
-                None
-            } else {
-                window_class(foreground)
-            };
-
-            resolve_auto(class.as_deref())
-        }
+        ReplacementMethod::Auto => resolve_auto(foreground_class().as_deref()),
         explicit => Delivery::from(explicit),
+    }
+}
+
+/// The class of the window in front, or `None` — no window in front (zero outcome 1 of FR-42а: the
+/// documented NULL return, seen around desktop switches and lock screens) or a class that cannot be
+/// read (zero outcome 2, [`window_class`]). `None` reaches the `_` arm of [`resolve_auto`]: the
+/// `Selection` path.
+fn foreground_class() -> Option<String> {
+    // SAFETY: `GetForegroundWindow` takes no arguments, returns a handle by value and touches no
+    // memory of ours; callable from any thread.
+    let foreground = unsafe { GetForegroundWindow() };
+
+    if foreground.is_invalid() {
+        None
+    } else {
+        window_class(foreground)
     }
 }
 
@@ -1620,11 +1791,7 @@ pub fn effective_method(configured: ReplacementMethod) -> Delivery {
 /// Э122, решение 208.253: what the input thread publishes to the hook on every layout probe
 /// (`hook::set_viewer_in_front`). No window, or a class that cannot be read, is no viewer.
 pub fn foreground_is_viewer() -> bool {
-    // SAFETY: as in `effective_method` above.
-    let foreground = unsafe { GetForegroundWindow() };
-
-    !foreground.is_invalid()
-        && window_class(foreground).is_some_and(|class| is_remote_viewer(&class))
+    foreground_class().is_some_and(|class| is_remote_viewer(&class))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2178,6 +2345,17 @@ pub trait Environment {
         false
     }
 
+    /// ⭐ **Stage E129b — whether step 3 releases the held modifiers with their scan codes**
+    /// ([`build_release_by_scan`]). Asked once per replacement, beside [`Environment::held`]. The
+    /// default answers no — the release of FR-40 as before (`wScan = 0`); [`System`] answers whether the
+    /// window in front is a viewer of AnyDesk or RustDesk ([`foreground_is_viewer`]): AnyDesk passes
+    /// no event with `wScan = 0` to the remote side (Э122: `Shift` 0 of 14), so a `Shift` of the
+    /// combination still held while the packet goes stayed down there (stand of E129b, AnyDesk
+    /// Remote: the small state of the fourth key came out in capitals, 4 of 4).
+    fn releases_by_scan(&mut self) -> bool {
+        false
+    }
+
     /// **FR-40 step 5 — the layout switch. The connection point of task T-05-1.**
     ///
     /// Called after the replacement has been sent — and only when it was taken whole, task
@@ -2324,6 +2502,11 @@ fn focused_field() -> Option<HWND> {
 impl Environment for System {
     fn held(&mut self) -> Modifiers {
         held_modifiers()
+    }
+
+    /// Stage E129b: a viewer of AnyDesk or RustDesk in front.
+    fn releases_by_scan(&mut self) -> bool {
+        foreground_is_viewer()
     }
 
     fn send(&mut self, events: &[INPUT]) -> u32 {
@@ -3315,7 +3498,13 @@ fn release_held(env: &mut impl Environment, delay_ms: u32) -> (Modifiers, Dispat
     let mut modifier_events = [INPUT::default(); MODIFIER_COUNT];
 
     let released = env.held();
-    let release = match build_release(released, &mut modifier_events) {
+    // Stage E129b: in a viewer of AnyDesk or RustDesk, with the scan codes.
+    let build = if released.count() > 0 && env.releases_by_scan() {
+        build_release_by_scan
+    } else {
+        build_release
+    };
+    let release = match build(released, &mut modifier_events) {
         // The array is `MODIFIER_COUNT` long and `released.count()` can never exceed it, so
         // the error is unreachable; it is answered by sending nothing rather than by a panic.
         Err(_) => Dispatched::default(),
@@ -3573,30 +3762,95 @@ pub enum SymbolPress {
 /// [`delivery_in_field`] and the selection by positions of Блокнот included); the keystroke path of
 /// the classic console cannot type a sign and refuses ([`InjectError::KeysCannotRepeat`]) before any
 /// event.
+///
+/// ⭐ **Stage E129:** `road` is a [`TextRoad`] — a [`Delivery`] is its packet — and
+/// [`TextRoad::Characters`], the window of AnyDesk, is the packet of [`build_characters`]: as many
+/// `Backspace` as characters on the screen, with their scan code, then the text.
 pub fn replace_text_in(
     env: &mut impl Environment,
     on_screen: OnScreen,
     text: &[u16],
     delay_ms: u32,
-    delivery: impl Into<Delivery>,
+    road: impl Into<TextRoad>,
 ) -> Result<Replaced, InjectError> {
-    let delivery = delivery_in_field(delivery.into(), env);
+    let (erased, events, built, positions) = match road.into() {
+        TextRoad::Packet(delivery) => {
+            let delivery = delivery_in_field(delivery, env);
 
-    let method = match delivery {
-        Delivery::Keystrokes => return Err(InjectError::KeysCannotRepeat),
-        Delivery::Backspace => ReplacementMethod::Backspace,
-        Delivery::Selection => ReplacementMethod::Selection,
+            let method = match delivery {
+                Delivery::Keystrokes => return Err(InjectError::KeysCannotRepeat),
+                Delivery::Backspace => ReplacementMethod::Backspace,
+                Delivery::Selection => ReplacementMethod::Selection,
+            };
+            let erased = on_screen.for_delivery(delivery);
+
+            let mut events = vec![INPUT::default(); packet_events(method, erased, text.len())];
+            let built = build_packet(method, erased, text, &mut events);
+
+            let positions = (matches!(delivery, Delivery::Selection) && env.selects_only())
+                .then(|| on_screen.units());
+
+            (erased, events, built, positions)
+        }
+        TextRoad::Characters => {
+            let erased = on_screen.characters();
+
+            let mut events = vec![INPUT::default(); replacement_events(erased, text.len())];
+            let built = build_characters(erased, text, &mut events);
+
+            (erased, events, built, None)
+        }
     };
-    let erased = on_screen.for_delivery(delivery);
 
-    let mut events = vec![INPUT::default(); packet_events(method, erased, text.len())];
-    let built = match build_packet(method, erased, text, &mut events) {
+    text_steps(env, events, built, erased, text.len(), positions, delay_ms)
+}
+
+/// ⭐ **The fourth key by keys** — stage E129, [`CaseRoad::Keys`]: as many `Backspace` as characters
+/// on the screen and the strokes that type `text` in the layout of `map` ([`strokes_of_text`]), in one
+/// packet of the keystroke path ([`build_keystrokes`]: `Backspace` with its scan code, keys by their
+/// scan codes, a `Shift` of ours around a capital). FR-40 steps 3 and 4, no step 5, as
+/// [`replace_text_in`]. A text no key types alone refuses before any event
+/// ([`InjectError::KeysCannotRepeat`]).
+pub fn replace_text_by_keys_in(
+    env: &mut impl Environment,
+    on_screen: OnScreen,
+    text: &[u16],
+    map: &LayoutMap,
+    caps: bool,
+    delay_ms: u32,
+) -> Result<Replaced, InjectError> {
+    let Some(mut strokes) = strokes_of_text(text, map, caps) else {
+        return Err(InjectError::KeysCannotRepeat);
+    };
+
+    let erased = on_screen.characters();
+
+    let mut events = vec![INPUT::default(); keystroke_events(erased, &strokes)];
+    let built = build_keystrokes(erased, &strokes, &mut events);
+
+    // The strokes carry the characters of the text (SEC-02).
+    crate::buffer::zero_slice(&mut strokes);
+
+    text_steps(env, events, built, erased, text.len(), None, delay_ms)
+}
+
+/// **Steps 3 and 4 of FR-40 around a text packet already built** — the body of [`replace_text_in`] and
+/// [`replace_text_by_keys_in`] after the packet: an empty packet refused, the user's modifiers
+/// released, the packet delivered — and nothing after them: no switch. The packet is zeroed before it
+/// is released (SEC-02).
+fn text_steps(
+    env: &mut impl Environment,
+    mut events: Vec<INPUT>,
+    built: Result<usize, InjectError>,
+    erased: usize,
+    typed: usize,
+    positions: Option<usize>,
+    delay_ms: u32,
+) -> Result<Replaced, InjectError> {
+    let built = match built {
         Ok(0) => Err(InjectError::EmptyPacket),
         other => other,
     };
-
-    let positions =
-        (matches!(delivery, Delivery::Selection) && env.selects_only()).then(|| on_screen.units());
 
     // Steps 3 and 4 of FR-40, as [`run_steps`] has them — and nothing after them: no switch.
     let outcome = built.map(|len| {
@@ -3605,7 +3859,7 @@ pub fn replace_text_in(
 
         Replaced {
             erased,
-            typed: text.len(),
+            typed,
             released,
             release,
             replacement,
@@ -3706,7 +3960,7 @@ fn units_on_screen(strokes: &[Keystroke], showing_map: Option<&LayoutMap>) -> Op
 }
 
 /// The name the journal records a press of the third key the keystroke path refused under (a classic
-/// console, a viewer of AnyDesk or RustDesk) — a fact and no value (SEC-01, SEC-07).
+/// console, the viewer of RustDesk) — a fact and no value (SEC-01, SEC-07).
 const SYMBOLS_REFUSED_BY_KEYS: &str = "symbol replacement refused (keystroke path)";
 
 /// ⭐ **The third key on the typing-buffer path** — FR-105, stage E124; what `app::window_proc` calls
@@ -3720,8 +3974,10 @@ const SYMBOLS_REFUSED_BY_KEYS: &str = "symbol replacement refused (keystroke pat
 ///   replacement is remembered for the next press: [`SymbolPress::Replaced`].
 /// * **No rule** — nothing is sent: [`SymbolPress::NoRule`].
 /// * **The keystroke path** — the classic console (`KEYEVENTF_UNICODE` does not reach it, stage Э96) and
-///   the viewers of AnyDesk and RustDesk (stage Э122) — cannot take a sign; and a packet the system did
-///   not take whole changed nothing: [`SymbolPress::Refused`] (п. 5 of the TZ, data — T-124-5).
+///   the viewer of RustDesk (stage Э122; its ready characters come as garbage, stage E129) — cannot take
+///   a sign; and a packet the system did not take whole changed nothing: [`SymbolPress::Refused`] (п. 5
+///   of the TZ, data — T-124-5). ⭐ The viewer of AnyDesk takes it by ready characters since stage E129
+///   ([`TextRoad::Characters`]).
 ///
 /// Nothing of the text reaches the journal (§9): a refusal is a name and nothing beside it.
 pub fn on_replace_key() -> SymbolPress {
@@ -3849,18 +4105,66 @@ pub fn replace_word() -> Option<ExtraWord> {
 /// **The word on the screen by the packet** — FR-40 steps 3 and 4 without step 5 ([`replace_text_in`]):
 /// `Ok` when the screen took it whole.
 fn word_in(word: &ExtraWord) -> Result<(), InjectError> {
+    // Stage E129: the window of AnyDesk takes the text by ready characters ([`text_road`]).
+    let road = text_road(
+        effective_method(replacement_method()),
+        foreground_class().as_deref(),
+    );
+
+    text_in(word, road)
+}
+
+/// [`word_in`] by the road `road`.
+fn text_in(word: &ExtraWord, road: TextRoad) -> Result<(), InjectError> {
     let replaced = replace_text_in(
         &mut System::without_switch(),
         OnScreen::of_text(&word.shown),
         &word.with,
         inter_event_delay_ms(),
-        effective_method(replacement_method()),
+        road,
     )?;
 
+    took_whole(&replaced)
+}
+
+/// `Ok` when the screen took the word whole ([`Replaced::reached_the_screen`]).
+fn took_whole(replaced: &Replaced) -> Result<(), InjectError> {
     if replaced.reached_the_screen() {
         Ok(())
     } else {
         Err(InjectError::EmptyPacket)
+    }
+}
+
+/// ⭐ **The word of the fourth key on the screen** — stage E129: [`case_road`]; in a viewer of AnyDesk
+/// or RustDesk by keys, in the layout of the window in front (the map of the session's cache, `CapsLock`
+/// as the thread reads it), every other window as [`word_in`]. No map of that layout — refused.
+fn case_in(word: &ExtraWord) -> Result<(), InjectError> {
+    let class = foreground_class();
+
+    match case_road(effective_method(replacement_method()), class.as_deref()) {
+        CaseRoad::Text(road) => text_in(word, road),
+        CaseRoad::Keys => {
+            let layout = crate::switch::current();
+            let map = crate::buffer::with(|recorder| {
+                recorder
+                    .cache()
+                    .and_then(|cache| cache.get(layout).cloned())
+            })
+            .flatten()
+            .ok_or(InjectError::KeysCannotRepeat)?;
+
+            let replaced = replace_text_by_keys_in(
+                &mut System::without_switch(),
+                OnScreen::of_text(&word.shown),
+                &word.with,
+                &map,
+                crate::hook::caps_lock_on(),
+                inter_event_delay_ms(),
+            )?;
+
+            took_whole(&replaced)
+        }
     }
 }
 
@@ -3882,7 +4186,8 @@ pub enum CasePress {
 }
 
 /// The name the journal records a press of the fourth key the keystroke path refused under (a classic
-/// console, a viewer of AnyDesk or RustDesk) — a fact and no value (SEC-01, SEC-07).
+/// console; a viewer whose layout types the text by no key alone, stage E129) — a fact and no value
+/// (SEC-01, SEC-07).
 const CASE_REFUSED_BY_KEYS: &str = "case change refused (keystroke path)";
 
 /// **The word the first key would take, as it stands on the screen** — FR-106, п. 3 of the TZ of
@@ -3916,9 +4221,10 @@ fn take_case_word() -> Option<Vec<u16>> {
 /// Either way by the packet of FR-41 or FR-42 (FR-42а's choice, FR-44's pace), and **the layout is not
 /// switched** (п. 8). Then the ring is flushed — its strokes no longer describe the screen — and the
 /// circle is remembered for the next press: [`CasePress::Changed`]. Every state the same, or no word:
-/// [`CasePress::NoCase`]. The keystroke path — the classic console and the viewers of AnyDesk and
-/// RustDesk — and a packet the system did not take whole: [`CasePress::Refused`] (п. 9: where the
-/// replacement of signs refuses, so does this).
+/// [`CasePress::NoCase`]. The keystroke path of the classic console, and a packet the system did not
+/// take whole: [`CasePress::Refused`] (п. 9 of the TZ of E127). ⭐ **Stage E129:** in a viewer of AnyDesk
+/// or RustDesk the case is changed **by keys** ([`case_road`], [`replace_text_by_keys_in`]); a text no
+/// key of the window's layout types alone is refused the same way.
 ///
 /// Nothing of the text reaches the journal (§9): a refusal is a name and nothing beside it.
 pub fn on_case_key() -> CasePress {
@@ -3926,7 +4232,8 @@ pub fn on_case_key() -> CasePress {
         return CasePress::NoCase;
     };
 
-    match word_in(&word) {
+    // Stage E129: in a viewer of AnyDesk or RustDesk by keys ([`case_road`]).
+    match case_in(&word) {
         Ok(()) => {
             word.after.remember();
             CasePress::Changed

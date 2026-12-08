@@ -2385,9 +2385,43 @@ pub fn note_word_start() {
 
     if stroke_arms_recheck(window, last, own) {
         WORD_START_RECHECKS.fetch_add(1, Ordering::Relaxed);
+        // Stage E129: the looks are the word's — see [`look_cause`].
+        ARMED_BY_A_WORD.store(true, Ordering::Relaxed);
         // The answer is dropped: a refused post costs this word its look, and the next first stroke
         // asks again — the window is still not the one the program was told of.
         let _ = crate::app::post_to_watcher_thread(WM_APP_RECHECK_FOREGROUND);
+    }
+}
+
+/// ⭐ **Whether the looks running now were armed by the first stroke of a word** ([`note_word_start`])
+/// and not by a turned-away event — stage E129. Set by the hook's word start, cleared by a turned-away
+/// `EVENT_SYSTEM_FOREGROUND` and taken by the look that passes a window on ([`recheck_foreground`]).
+static ARMED_BY_A_WORD: AtomicBool = AtomicBool::new(false);
+
+/// ⭐ **The cause a look passes a window on with** — stage E129, решение 208.288 (п. 4 of the TZ of
+/// E129). `viewer_typed_into` is whether the look was armed by the first stroke of a word
+/// ([`ARMED_BY_A_WORD`]) and the window it passes on is a viewer of AnyDesk or RustDesk
+/// (`inject::is_remote_viewer`).
+///
+/// * **No** — [`Cause::WindowChange`], as since stage E114: the flush of FR-10 and the park of FR-70.
+/// * **Yes** — [`Cause::FocusChange`]: the change is then the one FR-14 judges
+///   ([`take_typing_induced_flush`]) — while the user is typing and recording is allowed, the probe of
+///   FR-72 and FR-84 runs and the word stays; otherwise the flush and the park as before.
+///
+/// Why: the session window of AnyDesk raises its `EVENT_SYSTEM_FOREGROUND` while the window in front is
+/// still the previous window of AnyDesk (the gate of Р-60 turns it away), and comes forward later with
+/// no event of its own (stand of E129, the witness `vmlab\in\e129\wlog.ps1`: `FOREGROUND ad_win#2` with
+/// another `ad_win#2` in front). The first stroke of the first word armed the looks, the first look
+/// passed the window on as a change of window, and the strokes typed before it were flushed and the
+/// rest parked: `focus_changes` and `window_flushes` +1, `buffer_len` 0 or 3 of 6, the first word of
+/// the session half converted or not at all (`reports\ANYDESK-RESEARCH.md`, part 3). The strokes of a
+/// word whose first stroke the hook saw with this very window in front were typed into it; a password
+/// field of the computer the viewer shows is not one of this machine (FR-70 cannot see it either way).
+pub const fn look_cause(viewer_typed_into: bool) -> Cause {
+    if viewer_typed_into {
+        Cause::FocusChange
+    } else {
+        Cause::WindowChange
     }
 }
 
@@ -2429,7 +2463,12 @@ pub fn recheck_foreground() -> bool {
             // SAFETY: no arguments; the time of the `WM_TIMER` being handled, in the tick domain
             // of the `WinEvent` times.
             let time = unsafe { GetMessageTime() } as u32;
-            pass_on(time, Cause::WindowChange);
+            // Stage E129: whether the user is typing a word into a viewer the program was not told of.
+            let by_word = ARMED_BY_A_WORD.swap(false, Ordering::Relaxed);
+            let viewer = by_word
+                && crate::inject::window_class(foreground)
+                    .is_some_and(|class| crate::inject::is_remote_viewer(&class));
+            pass_on(time, look_cause(viewer));
             left > 0
         }
         Some(RecheckStep::Again(_)) => true,
@@ -2748,6 +2787,8 @@ unsafe extern "system" fn win_event_proc(
         // again. Only `EVENT_SYSTEM_FOREGROUND` — the churn of focus events this gate exists for
         // arms nothing. A post to this very thread, the one call this callback is allowed.
         if event == EVENT_SYSTEM_FOREGROUND {
+            // Stage E129: these looks are a window change's, not a word's ([`look_cause`]).
+            ARMED_BY_A_WORD.store(false, Ordering::Relaxed);
             let _ = crate::app::post_to_watcher_thread(WM_APP_RECHECK_FOREGROUND);
         }
 
