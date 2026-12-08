@@ -1335,6 +1335,75 @@ fn a_letter_without_a_key_refuses_the_circle_by_keys() {
     }
 }
 
+/// The machine with no screen, a user holding `held`, and the answer of
+/// [`Environment::releases_by_scan`] — stage E129b.
+struct HeldPackets {
+    held: Held,
+    by_scan: bool,
+    events: Vec<INPUT>,
+}
+
+impl Environment for HeldPackets {
+    fn held(&mut self) -> Held {
+        self.held
+    }
+
+    fn send(&mut self, events: &[INPUT]) -> u32 {
+        self.events.extend_from_slice(events);
+        events.len() as u32
+    }
+
+    fn pause(&mut self, _delay_ms: u32) {}
+
+    fn releases_by_scan(&mut self) -> bool {
+        self.by_scan
+    }
+}
+
+/// The releases of a packet, in order, as `virtual key/scan code`.
+fn releases(events: &[INPUT]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(lang_switcher::inject::keyboard)
+        .filter(|key| key.dwFlags.0 & KEYEVENTF_KEYUP.0 != 0)
+        .map(|key| format!("{:02X}/{:02X}", key.wVk.0, key.wScan))
+        .collect()
+}
+
+/// ⭐ **In a viewer the `Shift` of the combination is released with its scan code** (stage E129b,
+/// совет Fable, риск 1): step 3 of FR-40 releases what the user holds before the keys go — with
+/// `wScan = 0` AnyDesk passes the release nowhere, and on the remote side the `Shift` stayed down
+/// (stand, AnyDesk Remote, `Shift+F7` held: the small state in capitals 4 of 4). So in a viewer the
+/// left `Shift` goes up as `A0/2A` and the right one as `A1/36`; elsewhere the release is as before.
+#[test]
+fn a_held_shift_is_released_by_scan_code_in_a_viewer() {
+    let us = fallback_map(FALLBACK_US).expect("the FR-25 table carries US");
+    let both = Held::LEFT_SHIFT.with(Held::RIGHT_SHIFT);
+
+    for (by_scan, wanted) in [(true, ["A0/2A", "A1/36"]), (false, ["A0/00", "A1/00"])] {
+        let mut machine = HeldPackets {
+            held: both,
+            by_scan,
+            events: Vec::new(),
+        };
+        let done = replace_text_by_keys_in(
+            &mut machine,
+            OnScreen::of_text(&units("ab")),
+            &units("ab"),
+            &us,
+            false,
+            0,
+        )
+        .expect("a packet");
+        assert_eq!(done.released, both);
+        assert_eq!(
+            &releases(&machine.events)[..2],
+            wanted,
+            "by scan: {by_scan}"
+        );
+    }
+}
+
 /// **The circle lives while only this key is pressed** (п. 6): any key that goes down — a letter,
 /// a boundary, a command — and every flush (a click, a change of focus) close it; a modifier keeps
 /// it (the double press of `Shift` may be the fourth key itself). One forgetting for the memories of

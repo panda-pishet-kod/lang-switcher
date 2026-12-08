@@ -26,6 +26,9 @@ page. Dates are the days the releases were published (UTC).
 - AnyDesk: the first word typed in a new session is fixed whole. Before, the session window came forward with no event
   of its own, the program learned of it at the first key of that word as of a change of window and threw the word away,
   whole or half.
+- AnyDesk and RustDesk: a hotkey with `Shift` in it (`Shift+F7`) no longer leaves `Shift` pressed on the remote computer
+  while the program types: the program lets go of the keys you hold the way the viewer passes on. Before, in AnyDesk
+  «Remote» the change of case to small letters came out in capitals.
 - The replacement of symbols and the change of case work in the program's own text fields too («Write to the
   author», «Manually» of the exclusions) — right in the field, without the clipboard, as the hotkey does there.
 - In the program's own text fields — «Write to the author» and «Manually» of the exclusions — the hotkey fixes the

@@ -271,8 +271,9 @@ impl Modifiers {
 /// How many `INPUT` structures a modifier packet can ever need.
 pub const MODIFIER_COUNT: usize = 8;
 
-/// One row of the modifier table: the bit, the key, and whether the key is an extended one.
-type ModifierRow = (Modifiers, VIRTUAL_KEY, bool);
+/// One row of the modifier table: the bit, the key, whether the key is an extended one, and its scan
+/// code (stage E129b, [`build_release_by_scan`]).
+type ModifierRow = (Modifiers, VIRTUAL_KEY, bool, u16);
 
 /// The eight keys of FR-40 step 3, in the order they are released.
 ///
@@ -281,14 +282,14 @@ type ModifierRow = (Modifiers, VIRTUAL_KEY, bool);
 /// event the application receives names the key the user is actually holding, exactly as
 /// FR-05 requires of the recording side.
 const MODIFIER_KEYS: [ModifierRow; MODIFIER_COUNT] = [
-    (Modifiers::LEFT_SHIFT, VK_LSHIFT, false),
-    (Modifiers::RIGHT_SHIFT, VK_RSHIFT, false),
-    (Modifiers::LEFT_CTRL, VK_LCONTROL, false),
-    (Modifiers::RIGHT_CTRL, VK_RCONTROL, true),
-    (Modifiers::LEFT_ALT, VK_LMENU, false),
-    (Modifiers::RIGHT_ALT, VK_RMENU, true),
-    (Modifiers::LEFT_WIN, VK_LWIN, true),
-    (Modifiers::RIGHT_WIN, VK_RWIN, true),
+    (Modifiers::LEFT_SHIFT, VK_LSHIFT, false, 0x2A),
+    (Modifiers::RIGHT_SHIFT, VK_RSHIFT, false, 0x36),
+    (Modifiers::LEFT_CTRL, VK_LCONTROL, false, 0x1D),
+    (Modifiers::RIGHT_CTRL, VK_RCONTROL, true, 0x1D),
+    (Modifiers::LEFT_ALT, VK_LMENU, false, 0x38),
+    (Modifiers::RIGHT_ALT, VK_RMENU, true, 0x38),
+    (Modifiers::LEFT_WIN, VK_LWIN, true, 0x5B),
+    (Modifiers::RIGHT_WIN, VK_RWIN, true, 0x5C),
 ];
 
 /// Which of the eight modifier keys the user is holding **at this instant**.
@@ -319,7 +320,7 @@ const MODIFIER_KEYS: [ModifierRow; MODIFIER_COUNT] = [
 pub fn held_modifiers() -> Modifiers {
     let mut held = Modifiers::NONE;
 
-    for (bit, key, _) in MODIFIER_KEYS {
+    for (bit, key, _, _) in MODIFIER_KEYS {
         // SAFETY: `GetAsyncKeyState` takes a virtual-key code by value, returns a `SHORT`,
         // touches no memory of ours and cannot block — it reads a table the system keeps per
         // desktop. It is callable from any thread. The eight codes come from the constant
@@ -357,6 +358,41 @@ pub fn build_release(mods: Modifiers, out: &mut [INPUT]) -> Result<usize, Inject
     build_modifier_events(mods, out, true)
 }
 
+/// ⭐ **The release of [`build_release`] with the scan code of every key** — stage E129b (совет
+/// Fable, риск 1), what step 3 sends while a viewer of AnyDesk or RustDesk is in front
+/// ([`Environment::releases_by_scan`]). The same keys in the same order, the same `E0` flag, and
+/// `wScan` the key's own (`LeftShift` `2A`, `RightShift` `36`, `Ctrl` `1D`, `Alt` `38`, `Win`
+/// `5B`/`5C`): AnyDesk does not pass on an event with `wScan = 0`, and a `Shift` of the combination
+/// held while the packet goes stayed down on the remote side — the small letters of the packet came
+/// out capital (stand of E129b, AnyDesk Remote, 4 of 4). The virtual key stays, so the local state is
+/// released exactly as before.
+pub fn build_release_by_scan(mods: Modifiers, out: &mut [INPUT]) -> Result<usize, InjectError> {
+    let needed = mods.count();
+
+    if out.len() < needed {
+        return Err(InjectError::OutputTooSmall { needed });
+    }
+
+    let mut written = 0;
+
+    for (bit, key, extended, scan) in MODIFIER_KEYS {
+        if mods.contains(bit) {
+            let mut event = key_event(key, extended, true);
+            event.Anonymous = INPUT_0 {
+                ki: KEYBDINPUT {
+                    wScan: scan,
+                    // SAFETY: `key_event` built a keyboard event: the union holds `ki`.
+                    ..unsafe { event.Anonymous.ki }
+                },
+            };
+            out[written] = event;
+            written += 1;
+        }
+    }
+
+    Ok(written)
+}
+
 /// Writes a press for every key of `mods` — the inverse of [`build_release`].
 ///
 /// ⚠ **No path of the program calls it since task T-40-3** (finding С12, decision 127.2): it was
@@ -384,7 +420,7 @@ fn build_modifier_events(
 
     let mut written = 0;
 
-    for (bit, key, extended) in MODIFIER_KEYS {
+    for (bit, key, extended, _) in MODIFIER_KEYS {
         if mods.contains(bit) {
             out[written] = key_event(key, extended, up);
             written += 1;
@@ -2309,6 +2345,17 @@ pub trait Environment {
         false
     }
 
+    /// ⭐ **Stage E129b — whether step 3 releases the held modifiers with their scan codes**
+    /// ([`build_release_by_scan`]). Asked once per replacement, beside [`Environment::held`]. The
+    /// default answers no — the release of FR-40 as before (`wScan = 0`); [`System`] answers whether the
+    /// window in front is a viewer of AnyDesk or RustDesk ([`foreground_is_viewer`]): AnyDesk passes
+    /// no event with `wScan = 0` to the remote side (Э122: `Shift` 0 of 14), so a `Shift` of the
+    /// combination still held while the packet goes stayed down there (stand of E129b, AnyDesk
+    /// Remote: the small state of the fourth key came out in capitals, 4 of 4).
+    fn releases_by_scan(&mut self) -> bool {
+        false
+    }
+
     /// **FR-40 step 5 — the layout switch. The connection point of task T-05-1.**
     ///
     /// Called after the replacement has been sent — and only when it was taken whole, task
@@ -2455,6 +2502,11 @@ fn focused_field() -> Option<HWND> {
 impl Environment for System {
     fn held(&mut self) -> Modifiers {
         held_modifiers()
+    }
+
+    /// Stage E129b: a viewer of AnyDesk or RustDesk in front.
+    fn releases_by_scan(&mut self) -> bool {
+        foreground_is_viewer()
     }
 
     fn send(&mut self, events: &[INPUT]) -> u32 {
@@ -3446,7 +3498,13 @@ fn release_held(env: &mut impl Environment, delay_ms: u32) -> (Modifiers, Dispat
     let mut modifier_events = [INPUT::default(); MODIFIER_COUNT];
 
     let released = env.held();
-    let release = match build_release(released, &mut modifier_events) {
+    // Stage E129b: in a viewer of AnyDesk or RustDesk, with the scan codes.
+    let build = if released.count() > 0 && env.releases_by_scan() {
+        build_release_by_scan
+    } else {
+        build_release
+    };
+    let release = match build(released, &mut modifier_events) {
         // The array is `MODIFIER_COUNT` long and `released.count()` can never exceed it, so
         // the error is unreachable; it is answered by sending nothing rather than by a panic.
         Err(_) => Dispatched::default(),
