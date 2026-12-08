@@ -618,7 +618,8 @@ fn the_other_captures_refuse_the_third_key_and_every_capture_suspends_it() {
 use lang_switcher::app::{Press, ReplaceAct, replace_key_act, replace_key_press, selection_press};
 use lang_switcher::guard::Field;
 use lang_switcher::inject::{
-    Delivery, Environment, InjectError, Modifiers as Held, OnScreen, SymbolPress, replace_text_in,
+    Delivery, Environment, InjectError, Modifiers as Held, OnScreen, SymbolPress, TextRoad,
+    replace_text_in, text_road,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VK_BACK, VK_LEFT,
@@ -636,6 +637,8 @@ enum Sent {
 struct Machine {
     sent: Vec<Sent>,
     switches: u32,
+    /// The scan code of every key event that is not a character, in order (stage E129).
+    scans: Vec<u16>,
 }
 
 impl Environment for Machine {
@@ -655,6 +658,7 @@ impl Environment for Machine {
                     up,
                 }
             } else {
+                self.scans.push(key.wScan);
                 Sent::Key { vk: key.wVk.0, up }
             });
         }
@@ -750,6 +754,84 @@ fn the_keystroke_path_refuses_a_sign_before_any_event() {
     );
     assert_eq!(refused, Err(InjectError::KeysCannotRepeat));
     assert!(machine.sent.is_empty(), "nothing erased, nothing typed");
+}
+
+/// ⭐ **Stage E129 — the window of AnyDesk takes the sign by ready characters**: as many `Backspace`
+/// as characters on the screen, each `VK_BACK` with its scan code `0E` (AnyDesk drops a key without
+/// one), then the sign; the layout is not asked. And the press after it, the way back, the same road.
+#[test]
+fn the_window_of_anydesk_takes_the_sign_after_backspaces_with_their_scan_code() {
+    let mut machine = Machine::default();
+    let done = replace_text_in(
+        &mut machine,
+        OnScreen::of_text(&units("(c)")),
+        &units("©"),
+        0,
+        TextRoad::Characters,
+    )
+    .expect("a packet");
+
+    assert!(done.reached_the_screen());
+    assert_eq!(done.erased, 3);
+    assert_eq!(machine.typed(), units("©"));
+    assert_eq!(machine.presses(VK_BACK.0), 3, "three characters of `(c)`");
+    assert_eq!(
+        machine.scans,
+        vec![0x0E; 6],
+        "every `Backspace`, down and up, carries the scan code 0E"
+    );
+    assert_eq!(machine.switches, 0, "no step 5 — the layout is not asked");
+
+    let mut machine = Machine::default();
+    let back = replace_text_in(
+        &mut machine,
+        OnScreen::of_text(&units("©")),
+        &units("(c)"),
+        0,
+        TextRoad::Characters,
+    )
+    .expect("a packet");
+    assert_eq!(back.erased, 1);
+    assert_eq!(machine.typed(), units("(c)"));
+    assert_eq!(machine.scans, vec![0x0E; 2]);
+    assert_eq!(machine.switches, 0);
+}
+
+/// ⭐ **Stage E129 — the road of a text by the class of the window in front.** The keystroke path in the
+/// session window of AnyDesk (its line feed included) takes ready characters; in the viewer of
+/// RustDesk, the classic console, a window with no class read it stays the packet of the keystroke
+/// path, which refuses; every other delivery — an explicit method in AnyDesk too — is its own packet.
+#[test]
+fn the_road_of_a_text_by_the_window_in_front() {
+    for anydesk in ["ad_win#2", "ad_win#2\n", "AD_WIN#13"] {
+        assert_eq!(
+            text_road(Delivery::Keystrokes, Some(anydesk)),
+            TextRoad::Characters,
+            "{anydesk:?}"
+        );
+    }
+
+    for other in [
+        Some("RustdeskMultiWindow"),
+        Some("ConsoleWindowClass"),
+        Some("ad_win#"),
+        Some("ad_win#2x"),
+        None,
+    ] {
+        assert_eq!(
+            text_road(Delivery::Keystrokes, other),
+            TextRoad::Packet(Delivery::Keystrokes),
+            "{other:?}"
+        );
+    }
+
+    for delivery in [Delivery::Backspace, Delivery::Selection] {
+        assert_eq!(
+            text_road(delivery, Some("ad_win#2\n")),
+            TextRoad::Packet(delivery),
+            "{delivery:?}: an explicit method is the manual override it always was"
+        );
+    }
 }
 
 /// **Where a press of the third key goes** (п. 3, п. 5): the typing, or the selection when nothing is

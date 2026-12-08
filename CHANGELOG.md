@@ -12,8 +12,8 @@ page. Dates are the days the releases were published (UTC).
   `->` → → and 27 more — or every combination in the selected text; a second press right after a replacement of
   the typed text puts it back. The same keys typed in the Russian layout work too. Not autocorrection: nothing is
   replaced while you type. The layout is not switched. A password field and the programs of «Exceptions» are left
-  alone without a sound; a classic console and the windows of AnyDesk and RustDesk cannot take the symbols — the
-  press knocks and changes nothing; Windows Terminal takes them. All 30 symbols — on the page «Which symbols are
+  alone without a sound; a classic console and the window of RustDesk cannot take the symbols — the press knocks
+  and changes nothing; Windows Terminal and the window of AnyDesk (all three keyboard modes) take them. All 30 symbols — on the page «Which symbols are
   replaced» of the author's site, linked under the group. No new network request.
 - Change case: a fourth hotkey, «Change case», off by default, under «Replace symbols» in «Extra keys» and
   turned on through the same kind of warning. Each press moves the selected text, or the last word typed,
@@ -21,7 +21,8 @@ page. Dates are the days the releases were published (UTC).
   is skipped; the changed selection stays selected, so the circle goes on with the next press; typing or a
   click starts a new circle. Letters are changed by the defaults of Unicode, one for one (`ß`, `İ` stay);
   the layout is not switched. Not where the replacement of symbols is not: a password field, «Exceptions»,
-  a classic console, AnyDesk and RustDesk. No new network request.
+  a classic console. In the windows of AnyDesk and RustDesk the case is changed by the keys of the word, in every
+  keyboard mode of both. No new network request.
 - The replacement of symbols and the change of case work in the program's own text fields too («Write to the
   author», «Manually» of the exclusions) — right in the field, without the clipboard, as the hotkey does there.
 - In the program's own text fields — «Write to the author» and «Manually» of the exclusions — the hotkey fixes the
