@@ -40,9 +40,9 @@ page. Dates are the days the releases were published (UTC).
   answers it was made of. Tab goes through the fields of the step, then «Back», «Next» («Send»), and «Cancel» last;
   the buttons stay where they were.
 - The tray icon: «Tray icon: Standard | Flag | Letters» in «General» takes the place of the tick «Layout flag in
-  the tray». «Letters» shows two letters of the current layout's language (RU, EN) on a small plate, dark on a light
-  taskbar and light on a dark one — for every layout, with a flag or without. A file of 1.9.0 is read as it was: the
-  tick on is the flag, off the program's icon.
+  the tray». «Letters» shows the two letters of the current layout's language (RU, EN) in semibold type as large as
+  the icon holds them, with nothing round them, dark on a light taskbar and light on a dark one — for every layout,
+  with a flag or without. A file of 1.9.0 is read as it was: the tick on is the flag, off the program's icon.
 - A left click on the tray icon opens the list of keyboard layouts of Windows whatever the icon, not only the flag;
   the menu of the icon has «Layouts…» for the same list. Enter and Space on the icon still open the menu.
 - The small window by the tray now comes every time «Letters» is chosen, not only once and not only while the icon is

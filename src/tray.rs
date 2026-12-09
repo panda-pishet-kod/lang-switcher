@@ -957,8 +957,9 @@ impl Tray {
             return;
         };
 
-        // Task T-128-2: the choice «Буквы» shows the plate of the letters for every layout, the
-        // flag of a country included; «Флаг» — the flag, and the plate where there is none.
+        // Task T-128-2: the choice «Буквы» shows the letters for every layout, the flag of a country
+        // included — bare, without the plate, since Э130 (решение 208.296); «Флаг» — the flag, and
+        // the plate where there is none.
         let face = if self.config.general.tray_icon == crate::settings::TrayIcon::Letters {
             crate::flags::letters_of(flag.layout)
         } else {

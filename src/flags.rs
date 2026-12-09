@@ -3,8 +3,9 @@
 //!
 //! With the choice «Значок в трее: Флаг» (`[general] tray_icon = "flag"`, the check box
 //! `tray_flag` of 1.9.0), the icon of the program becomes the flag of the country of the layout in
-//! force; with «Буквы» (task T-128-2) — the plate of the letters of its language, [`letters_of`],
-//! for every layout:
+//! force; with «Буквы» (task T-128-2) — the two letters of its language, [`letters_of`], for every
+//! layout: since stage Э130 (решение 208.296) without the plate, in Segoe UI Semibold as large as
+//! the cell holds them ([`render_letters_in`]). And for the flag:
 //!
 //! * the country is the one Windows names for the layout's language (`en-US` → США, `en-GB` →
 //!   Великобритания) — [`face_of`];
@@ -73,6 +74,11 @@ pub enum Face {
     Flag(usize),
     /// No flag: a plate with up to two letters of the language, upper case, A–Z.
     Plate(String),
+    /// ⭐ **The choice «Буквы» — stage Э130, решение 208.296** (вариант «В — полужирные» of the
+    /// mock-up `tray-letters-clear`): the same two letters as [`Face::Plate`] would carry, without
+    /// the plate — Segoe UI Semibold as large as the cell holds them by their ink, transparent
+    /// round them ([`render_letters_in`]).
+    Letters(String),
 }
 
 /// How the icon is to look besides the flag itself.
@@ -1222,11 +1228,24 @@ pub fn face_from(country: Option<&str>, language: Option<&str>) -> Face {
     plate_from(language)
 }
 
-/// The plate of the letters of a language — what [`face_from`] gives a country without a flag, and
-/// the whole face of the choice «Буквы» (task T-128-2, решение 208.263 (4): the dotted letters this
-/// module draws, for every layout). The first two letters of the language (ISO 639, upper case,
-/// A–Z only); a language of which nothing is known gets a question mark — the icon is never empty.
+/// The plate of the letters of a language — what [`face_from`] gives a country without a flag under
+/// the choice «Флаг». It was the face of «Буквы» too from task T-128-2 (решение 208.263 (4)) until
+/// stage Э130 (решение 208.296), which gave «Буквы» its own face, [`letters_from`]. The first two
+/// letters of the language (ISO 639, upper case, A–Z only); a language of which nothing is known
+/// gets a question mark — the icon is never empty.
 pub fn plate_from(language: Option<&str>) -> Face {
+    Face::Plate(two_letters(language))
+}
+
+/// ⭐ **The face of the choice «Буквы» — stage Э130, решение 208.296:** the two letters of
+/// [`plate_from`], without the plate ([`Face::Letters`]).
+pub fn letters_from(language: Option<&str>) -> Face {
+    Face::Letters(two_letters(language))
+}
+
+/// The first two letters of the language (ISO 639, upper case, A–Z only), or «?» when nothing is
+/// known — the icon is never empty.
+fn two_letters(language: Option<&str>) -> String {
     let letters: String = language
         .unwrap_or_default()
         .chars()
@@ -1235,11 +1254,11 @@ pub fn plate_from(language: Option<&str>) -> Face {
         .map(|c| c.to_ascii_uppercase())
         .collect();
 
-    Face::Plate(if letters.is_empty() {
+    if letters.is_empty() {
         "?".to_owned()
     } else {
         letters
-    })
+    }
 }
 
 /// What the icon shows for a layout — the country and the language asked of the locale service
@@ -1257,9 +1276,10 @@ pub fn face_of_language(language_id: u16) -> Face {
     face_from(country.as_deref(), language.as_deref())
 }
 
-/// What the icon shows for a layout under the choice «Буквы» — the plate of the letters of its
-/// language, a country with a flag or not (task T-128-2). The two letters are the ones a layout
-/// without a flag shows under the choice «Флаг».
+/// What the icon shows for a layout under the choice «Буквы» — the letters of its language, a
+/// country with a flag or not (task T-128-2); since stage Э130 (решение 208.296) without the plate,
+/// [`Face::Letters`]. The two letters are the ones a layout without a flag shows on its plate under
+/// the choice «Флаг».
 pub fn letters_of(layout: LayoutId) -> Face {
     letters_of_language(layout.language_id())
 }
@@ -1268,7 +1288,7 @@ pub fn letters_of(layout: LayoutId) -> Face {
 pub fn letters_of_language(language_id: u16) -> Face {
     let (_, language) = names_of_language(language_id);
 
-    plate_from(language.as_deref())
+    letters_from(language.as_deref())
 }
 
 /// The country (`LOCALE_SISO3166CTRYNAME`) and the language (`LOCALE_SISO639LANGNAME`) Windows
@@ -1323,10 +1343,29 @@ const FRAME_ON_LIGHT: Rgb = Rgb(0, 0, 0);
 const FRAME_ON_DARK: Rgb = Rgb(255, 255, 255);
 const FRAME_ALPHA: f32 = 0.35;
 
-/// The plate of the letters — a country without a flag, and every layout under the choice «Буквы»
-/// (T-128-2): dark with white letters on a light taskbar, light with dark letters on a dark one.
+/// The plate of the letters — a country without a flag under «Флаг» (and every layout under «Буквы»
+/// from T-128-2 until Э130): dark with white letters on a light taskbar, light with dark letters on a
+/// dark one.
 const PLATE_ON_LIGHT: (Rgb, Rgb) = (Rgb(43, 47, 54), Rgb(255, 255, 255));
 const PLATE_ON_DARK: (Rgb, Rgb) = (Rgb(233, 236, 240), Rgb(27, 31, 36));
+
+/// ⭐ **The ink of [`Face::Letters`]** — stage Э130, решение 208.296: the colours of the program,
+/// `#2B2F36` on a light taskbar, `#E9ECF0` on a dark one (a taskbar in the colour of the accent is
+/// dark) — the `BARE_L` / `BARE_D` of the mock-up.
+pub const LETTERS_ON_LIGHT: Rgb = Rgb(43, 47, 54);
+/// See [`LETTERS_ON_LIGHT`].
+pub const LETTERS_ON_DARK: Rgb = Rgb(233, 236, 240);
+
+/// The family of [`Face::Letters`] — Segoe UI Semibold, asked **by its own name** with no weight:
+/// «Segoe UI» at 600 is silently drawn at 700 by GDI (measured for the about window, `settings.rs`,
+/// `Emphasis`). Verified on the created font; a system without it gets the fallback of
+/// [`render_letters_in`].
+pub const LETTERS_FAMILY: &str = "Segoe UI Semibold";
+
+/// Sub-pixels per pixel side of the letters: they are drawn four times larger and averaged, so the
+/// smoothing is grey whatever the system's own font smoothing is, and the ink is fitted and centred
+/// to a quarter of a pixel.
+pub const LETTERS_SUB: u32 = 4;
 
 /// The dot of FR-90 for an unread letter, as on the program's own icon: a light disc in a dark
 /// ring.
@@ -1342,6 +1381,78 @@ const SUB: u32 = 4;
 /// The pixels of the icon: `size × size`, rows top-down, each `[b, g, r, a]` with **straight**
 /// alpha — what an icon's 32-bit colour bitmap holds.
 pub fn render(face: &Face, look: Look) -> Vec<[u8; 4]> {
+    match face {
+        Face::Letters(letters) => render_letters_in(letters, look, LETTERS_FAMILY),
+        Face::Flag(_) | Face::Plate(_) => render_sampled(face, look),
+    }
+}
+
+/// ⭐ **The letters of «Буквы» in `family`** — stage Э130, решение 208.296 (вариант «В — полужирные»
+/// of the mock-up `tray-letters-clear`, its `drawText`): no plate, transparent everywhere but the
+/// ink; the two letters in `family` at the largest size whose **ink** — not the cell of the font —
+/// fits the square of the icon, centred by the ink both ways; grey smoothing ([`letters_coverage`]);
+/// the ink of the program by the taskbar ([`LETTERS_ON_LIGHT`], [`LETTERS_ON_DARK`]); the pause and
+/// the dot as on every face.
+///
+/// **The fallback** — no such family on the system (GDI maps the name to another and this function
+/// sees it), or GDI refused a surface: the dotted letters 5 × 7 of this module in the same ink,
+/// without the plate (вариант «Б» of the mock-up). [`render`] asks for [`LETTERS_FAMILY`]; a test
+/// asks for a family nobody has.
+pub fn render_letters_in(letters: &str, look: Look, family: &str) -> Vec<[u8; 4]> {
+    let size = look.size.max(1);
+    let Some(cover) = letters_coverage(letters, size, family) else {
+        return render_sampled(&Face::Letters(letters.to_owned()), look);
+    };
+
+    let ink = letters_ink(look);
+    let rgb = [f32::from(ink.0), f32::from(ink.1), f32::from(ink.2)];
+    let mut pixels: Vec<[u8; 4]> = cover
+        .iter()
+        .map(|&c| {
+            if c == 0 {
+                [0; 4]
+            } else {
+                shade(rgb, f32::from(c) / 255.0, look)
+            }
+        })
+        .collect();
+
+    if look.unread {
+        draw_dot(&mut pixels, size, size as f32 / 16.0);
+    }
+
+    pixels
+}
+
+/// The ink of the letters on the taskbar of `look`.
+fn letters_ink(look: Look) -> Rgb {
+    if look.dark_bar {
+        LETTERS_ON_DARK
+    } else {
+        LETTERS_ON_LIGHT
+    }
+}
+
+/// One pixel of colour `rgb` covered by `alpha`, greyed and paled for the pause — `[b, g, r, a]`.
+fn shade(rgb: [f32; 3], alpha: f32, look: Look) -> [u8; 4] {
+    let (rgb, alpha) = if look.paused {
+        let grey = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+        ([grey, grey, grey], alpha * PAUSED_OPACITY)
+    } else {
+        (rgb, alpha)
+    };
+
+    [
+        rgb[2].round() as u8,
+        rgb[1].round() as u8,
+        rgb[0].round() as u8,
+        (alpha * 255.0).round() as u8,
+    ]
+}
+
+/// The faces drawn from figures — the flags, the plate, and the fallback of the letters — by the
+/// 4 × 4 sub-sample of [`sample`].
+fn render_sampled(face: &Face, look: Look) -> Vec<[u8; 4]> {
     let size = look.size.max(1);
     let scale = size as f32 / 16.0;
     // The field of 16 × 12 sits in the middle of the square: two units of air above and below.
@@ -1372,21 +1483,10 @@ pub fn render(face: &Face, look: Look) -> Vec<[u8; 4]> {
             }
 
             let n = covered as f32;
-            let mut rgb = [sum[0] / n, sum[1] / n, sum[2] / n];
-            let mut alpha = n / (SUB * SUB) as f32;
+            let rgb = [sum[0] / n, sum[1] / n, sum[2] / n];
+            let alpha = n / (SUB * SUB) as f32;
 
-            if look.paused {
-                let grey = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-                rgb = [grey, grey, grey];
-                alpha *= PAUSED_OPACITY;
-            }
-
-            pixels[(py * size + px) as usize] = [
-                rgb[2].round() as u8,
-                rgb[1].round() as u8,
-                rgb[0].round() as u8,
-                (alpha * 255.0).round() as u8,
-            ];
+            pixels[(py * size + px) as usize] = shade(rgb, alpha, look);
         }
     }
 
@@ -1445,6 +1545,9 @@ fn sample(face: &Face, look: Look, u: f32, v: f32) -> Option<Rgb> {
                 plate
             })
         }
+        // The fallback of «Буквы» (Э130): the dotted letters of the plate in the ink of the
+        // letters, and nothing round them.
+        Face::Letters(letters) => in_letters(letters, u, v).then(|| letters_ink(look)),
     }
 }
 
@@ -1695,6 +1798,307 @@ fn in_letters(letters: &str, u: f32, v: f32) -> bool {
 
     let row = glyphs[cell as usize][y as usize];
     row & (0b10000 >> column as u32) != 0
+}
+
+// -----------------------------------------------------------------------------------------
+// The letters of «Буквы» in a font — stage Э130, решение 208.296
+// -----------------------------------------------------------------------------------------
+
+/// How the letters of [`Face::Letters`] fit a square of the icon — what [`letters_fit`] answers, in
+/// sub-pixels ([`LETTERS_SUB`] to a pixel).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LettersFit {
+    /// The size of the font — the em, `-lfHeight` — the largest whose ink fits the square.
+    pub em: i32,
+    /// The width and the height of the ink at that size.
+    pub ink: (i32, i32),
+}
+
+/// ⭐ **The largest size of `letters` in `family` whose ink fits the square of `size` pixels** —
+/// stage Э130: by the ink (what GDI actually drew, every sub-pixel it touched), not by the cell of the
+/// font, which carries the room of accents and descenders the two capitals do not use. `None` when
+/// GDI refused or the font it made is not of `family`.
+pub fn letters_fit(letters: &str, size: u32, family: &str) -> Option<LettersFit> {
+    fit_letters(letters, size, family).map(|(fit, _)| fit)
+}
+
+/// The width and the height of the ink of `letters` in `family` at the em `em` (sub-pixels) — what
+/// a test asks one size above [`letters_fit`]. `None` as there.
+pub fn letters_ink_at(letters: &str, family: &str, em: i32) -> Option<(i32, i32)> {
+    let text: Vec<u16> = letters.encode_utf16().collect();
+    draw_letters(&text, family, em).map(|drawn| drawn.ink_size())
+}
+
+/// ⭐ **The coverage of the letters on the square of the icon** — `size × size` values 0–255, rows
+/// top-down: the letters at the size of [`letters_fit`], centred by their ink, every pixel the mean
+/// of its [`LETTERS_SUB`] × [`LETTERS_SUB`] sub-pixels. Drawn white on black with grey smoothing
+/// (`ANTIALIASED_QUALITY`, never ClearType — the ground is transparent), so the brightness is the
+/// coverage. `None` when GDI refused, the family is not on the system, or nothing was inked.
+pub fn letters_coverage(letters: &str, size: u32, family: &str) -> Option<Vec<u8>> {
+    let size = size.max(1);
+    let (_, drawn) = fit_letters(letters, size, family)?;
+    let (x0, y0, x1, y1) = drawn.ink?;
+    let room = i32::try_from(size * LETTERS_SUB).ok()?;
+    let sub = i32::try_from(LETTERS_SUB).ok()?;
+    let side = i32::try_from(size).ok()?;
+    // Whole sub-pixels: the ink lands in [0, room) both ways, centred to a quarter of a pixel.
+    let dx = (room - (x1 - x0)) / 2 - x0;
+    let dy = (room - (y1 - y0)) / 2 - y0;
+    let mut sums = vec![0u32; (size * size) as usize];
+
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let cover = drawn.cover[(y * drawn.width + x) as usize];
+            if cover == 0 {
+                continue;
+            }
+            let (px, py) = ((x + dx) / sub, (y + dy) / sub);
+            if (0..side).contains(&px) && (0..side).contains(&py) {
+                sums[(py * side + px) as usize] += u32::from(cover);
+            }
+        }
+    }
+
+    let cells = (LETTERS_SUB * LETTERS_SUB) as f32;
+    Some(
+        sums.iter()
+            .map(|&sum| (sum as f32 / cells).round().min(255.0) as u8)
+            .collect(),
+    )
+}
+
+/// [`letters_fit`] with the drawing of the size it found.
+fn fit_letters(letters: &str, size: u32, family: &str) -> Option<(LettersFit, Inked)> {
+    let room = i32::try_from(size.max(1) * LETTERS_SUB).ok()?;
+    let text: Vec<u16> = letters.encode_utf16().collect();
+    let fits = |em: i32| -> Option<bool> {
+        let (w, h) = draw_letters(&text, family, em)?.ink_size();
+        Some(w <= room && h <= room)
+    };
+
+    // The ink grows with the em: halve the span between a size that fits and one that does not.
+    // An em of twice the square cannot fit — a capital is some 0.7 of the em high.
+    let (mut fit, mut over) = (1, room * 2);
+    if !fits(fit)? {
+        return None;
+    }
+    while over - fit > 1 {
+        let mid = fit + (over - fit) / 2;
+        if fits(mid)? {
+            fit = mid;
+        } else {
+            over = mid;
+        }
+    }
+
+    let drawn = draw_letters(&text, family, fit)?;
+    Some((
+        LettersFit {
+            em: fit,
+            ink: drawn.ink_size(),
+        },
+        drawn,
+    ))
+}
+
+/// One drawing of the letters on a surface of their own: its width, the coverage of every
+/// sub-pixel (0–255), and the box of the ink `(x0, y0, x1, y1)`, ends exclusive.
+struct Inked {
+    width: i32,
+    cover: Vec<u8>,
+    ink: Option<(i32, i32, i32, i32)>,
+}
+
+impl Inked {
+    fn ink_size(&self) -> (i32, i32) {
+        self.ink
+            .map_or((0, 0), |(x0, y0, x1, y1)| (x1 - x0, y1 - y0))
+    }
+}
+
+/// A memory DC of this module, deleted with the value.
+struct MemoryDc(windows::Win32::Graphics::Gdi::HDC);
+
+impl Drop for MemoryDc {
+    fn drop(&mut self) {
+        // SAFETY: the DC is ours, made by `CreateCompatibleDC`; every object selected into it was
+        // put back by its `Selected` before this runs (locals drop in reverse order).
+        let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteDC(self.0) };
+    }
+}
+
+/// A GDI object of this module (a font, a section), deleted with the value.
+struct Owned(windows::Win32::Graphics::Gdi::HGDIOBJ);
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        // SAFETY: the object is ours and no longer selected (its `Selected` dropped first).
+        let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteObject(self.0) };
+    }
+}
+
+/// An object selected into a DC; the one it replaced is put back with the value.
+struct Selected {
+    dc: windows::Win32::Graphics::Gdi::HDC,
+    previous: windows::Win32::Graphics::Gdi::HGDIOBJ,
+}
+
+impl Selected {
+    fn new(
+        dc: windows::Win32::Graphics::Gdi::HDC,
+        object: windows::Win32::Graphics::Gdi::HGDIOBJ,
+    ) -> Self {
+        // SAFETY: a live DC and a live object of this module.
+        let previous = unsafe { windows::Win32::Graphics::Gdi::SelectObject(dc, object) };
+        Self { dc, previous }
+    }
+}
+
+impl Drop for Selected {
+    fn drop(&mut self) {
+        // SAFETY: puts back what the selection replaced, into the same live DC.
+        unsafe { windows::Win32::Graphics::Gdi::SelectObject(self.dc, self.previous) };
+    }
+}
+
+/// Draws `text` in `family` at the em `em`, white on black, with grey smoothing, on a surface of
+/// its own with room round it, and reads the ink back. `None` when GDI refused or the font GDI made
+/// is not of `family` (it maps a name it does not have to another without a word).
+fn draw_letters(text: &[u16], family: &str, em: i32) -> Option<Inked> {
+    use windows::Win32::Foundation::{COLORREF, SIZE};
+    use windows::Win32::Graphics::Gdi::{
+        ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS,
+        CreateCompatibleDC, CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS,
+        GdiFlush, GetTextExtentPoint32W, GetTextFaceW, OUT_TT_ONLY_PRECIS, SetBkMode, SetTextColor,
+        TRANSPARENT, TextOutW,
+    };
+
+    if em < 1 || text.is_empty() {
+        return None;
+    }
+
+    // SAFETY: a memory DC over the screen, deleted by `MemoryDc`.
+    let dc = unsafe { CreateCompatibleDC(None) };
+    if dc.is_invalid() {
+        return None;
+    }
+    let dc = MemoryDc(dc);
+
+    // The weight is the family's own (zero): see [`LETTERS_FAMILY`].
+    // SAFETY: plain values and a name that lives for the call; the font is deleted by `Owned`.
+    let font = unsafe {
+        CreateFontW(
+            -em,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_TT_ONLY_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY,
+            0,
+            &windows::core::HSTRING::from(family),
+        )
+    };
+    if font.is_invalid() {
+        return None;
+    }
+    let font = Owned(font.into());
+    let _font_in = Selected::new(dc.0, font.0);
+
+    let mut face = [0u16; 64];
+    // SAFETY: a live DC with the font selected; the buffer bounds the write.
+    let written = unsafe { GetTextFaceW(dc.0, Some(&mut face)) };
+    let named = face
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(face.len());
+    if written <= 0 || !String::from_utf16_lossy(&face[..named]).eq_ignore_ascii_case(family) {
+        return None;
+    }
+
+    let mut extent = SIZE::default();
+    // SAFETY: a live DC, the text of this frame, a local for the answer.
+    if !unsafe { GetTextExtentPoint32W(dc.0, text, &raw mut extent) }.as_bool() {
+        return None;
+    }
+
+    // Room round the text for whatever the letters reach past their advance.
+    let margin = em / 2 + 2;
+    let width = extent.cx.max(1) + 2 * margin;
+    let height = extent.cy.max(1) + 2 * margin;
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).ok()?,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+
+    // SAFETY: a complete header of this frame; `bits` receives the section's pixels, valid while
+    // the section lives (until `Owned` deletes it, after `Selected` put the DC's own bitmap back).
+    let section = unsafe {
+        CreateDIBSection(
+            Some(dc.0),
+            &raw const info,
+            DIB_RGB_COLORS,
+            &raw mut bits,
+            None,
+            0,
+        )
+    }
+    .ok()?;
+    let section = Owned(section.into());
+    if bits.is_null() {
+        return None;
+    }
+    let pixels = usize::try_from(width).ok()? * usize::try_from(height).ok()?;
+
+    // SAFETY: the section holds `pixels` pixels of four bytes; black, then white letters on it.
+    unsafe {
+        std::ptr::write_bytes(bits.cast::<u8>(), 0, pixels * 4);
+    }
+    let _section_in = Selected::new(dc.0, section.0);
+
+    // SAFETY: a live DC with the font and the section selected; the text of this frame.
+    let drawn = unsafe {
+        SetTextColor(dc.0, COLORREF(0x00FF_FFFF));
+        SetBkMode(dc.0, TRANSPARENT);
+        let drawn = TextOutW(dc.0, margin, margin, text).as_bool();
+        let _ = GdiFlush();
+        drawn
+    };
+    if !drawn {
+        return None;
+    }
+
+    // SAFETY: the batch is flushed; the section's pixels are read once, here, while it lives.
+    let raw = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), pixels * 4) };
+    // White on black: the green of every pixel is its coverage.
+    let cover: Vec<u8> = raw.chunks_exact(4).map(|pixel| pixel[1]).collect();
+
+    let mut ink: Option<(i32, i32, i32, i32)> = None;
+    for y in 0..height {
+        for x in 0..width {
+            if cover[(y * width + x) as usize] != 0 {
+                ink = Some(ink.map_or((x, y, x + 1, y + 1), |(x0, y0, x1, y1)| {
+                    (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                }));
+            }
+        }
+    }
+
+    Some(Inked { width, cover, ink })
 }
 
 // -----------------------------------------------------------------------------------------

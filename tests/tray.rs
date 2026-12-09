@@ -6694,13 +6694,13 @@ fn the_letters_are_the_icon_while_the_letters_are_chosen() {
 
     assert!(tray.flag_on(), "the letters follow the layout");
     assert!(tray.watches_the_list(), "with the subscription of the flag");
-    assert_eq!(tray.shown_face(), Some(Face::Plate("EN".to_owned())));
+    assert_eq!(tray.shown_face(), Some(Face::Letters("EN".to_owned())));
     assert_ne!(tray.shown_icon(), plain, "the record carries the letters");
 
     tray.show_flag_of(Some(russian));
     assert_eq!(
         tray.shown_face(),
-        Some(Face::Plate("RU".to_owned())),
+        Some(Face::Letters("RU".to_owned())),
         "and follow the next one"
     );
 
@@ -6719,12 +6719,12 @@ fn the_letters_are_the_icon_while_the_letters_are_chosen() {
     back.general.tray_icon = TrayIcon::Letters;
     tray.replace_config(back);
     assert!(
-        matches!(tray.shown_face(), Some(Face::Plate(_))),
+        matches!(tray.shown_face(), Some(Face::Letters(_))),
         "the letters in the same update: {:?}",
         tray.shown_face()
     );
     tray.show_flag_of(Some(russian));
-    assert_eq!(tray.shown_face(), Some(Face::Plate("RU".to_owned())));
+    assert_eq!(tray.shown_face(), Some(Face::Letters("RU".to_owned())));
 
     let mut off = tray.config().clone();
     off.general.tray_icon = TrayIcon::Plain;
