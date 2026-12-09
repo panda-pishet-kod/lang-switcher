@@ -197,4 +197,4 @@ its private key destroyed right after signing, removed on uninstall (SEC-09). Wi
 `/NOLOCALCERT`, or if anything fails, the base image stays. The program is started through
 `ShellExecute`, because `CreateProcess` refuses an image with `uiAccess` (error 740). The installer
 also places the updater, its folder under `%ProgramData%` and its scheduled task. The release
-scripts are in [`tools/`](tools); they are described in [README.ru.md](README.ru.md) (in Russian).
+scripts are in [`tools/`](tools); they are described in [BUILDING.md](BUILDING.md#русский) (in Russian).

@@ -5,7 +5,7 @@
 # author builds with. Read-only rights, no secrets, the one action pinned by the SHA of its commit.
 #
 # Some tests are tied to the author's machine — exactly two layouts, Russian and US, a Russian
-# Windows, its screen (README, "Building from source"). A clean `windows-latest` runner has one
+# Windows, its screen (BUILDING.md, "Building from source"). A clean `windows-latest` runner has one
 # layout and an English Windows. The first run on it (run 43746207243, 2026-11-15) measured which
 # ones: 25 of 1430 failed, every one for the machine and not for the code. The step `cargo test`
 # skips exactly those 25 by their full names, each group with its reason; every other test runs,

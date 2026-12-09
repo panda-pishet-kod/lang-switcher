@@ -4,6 +4,8 @@ Every published version of Lang Switcher, newest first. The full text of each re
 SHA-256, what was measured and what was not — is on the [Releases](https://github.com/panda-pishet-kod/lang-switcher/releases)
 page. Dates are the days the releases were published (UTC).
 
+По-русски: [CHANGELOG.ru.md](CHANGELOG.ru.md) — «Что нового».
+
 ## 2.0.0 — 2026-12-09
 
 *Replacing symbols and changing case.*

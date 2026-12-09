@@ -74,7 +74,7 @@ works everywhere except in the windows of programs run as administrator.
 **The signature, honestly.** The program, the updater and the installer are signed with the
 author's own certificate, `CN=Panda Koder`, not one from a certificate authority. On a computer that
 does not trust it, the UAC prompt of the installer is yellow and names an unknown publisher, and the
-browser or Windows may warn about a rarely downloaded file (README, «If the browser or Windows warns
+browser or Windows may warn about a rarely downloaded file ([docs/certificate.md](docs/certificate.md), «If the browser or Windows warns
 you»).
 
 **The local certificate.** Where the author's certificate is not trusted, the installer — which
