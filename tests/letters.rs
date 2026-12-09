@@ -1017,6 +1017,238 @@ fn the_oldest_unread_news_is_the_one_shown() {
     );
 }
 
+// -----------------------------------------------------------------------------------------
+// Э130 — старые новости не новичкам (решение 208.295)
+// -----------------------------------------------------------------------------------------
+
+/// A news entry of the feed dated `date`.
+fn news_of(id: u64, date: Date) -> FeedItem {
+    FeedItem {
+        date: Some(date),
+        ..news(id)
+    }
+}
+
+/// A copy first run on `first`: «Привет» behind it, «Спасибо» put to rest (it is not the subject),
+/// nothing of the feed read or shown.
+fn first_run_on(first: Date) -> Letters {
+    Letters {
+        welcome_shown: true,
+        first_run: Some(first),
+        thanks_due: Some(first.plus_days(30)),
+        thanks: Thanks::Done,
+        last_seen_version: "2.0.0".to_owned(),
+        ..Letters::default()
+    }
+}
+
+/// Everything a news item can do to a copy on `today`: the letter of the day, the dot of FR-90 (and
+/// the entry of FR-91, which stands on the same answer — `letters::pending`), the item the entry
+/// opens, and the rows of «Последние письма» — `(due, dot, entry opens, rows)`.
+fn what_the_news_does(
+    state: &Letters,
+    today: Date,
+    feed: FeedView<'_>,
+) -> (Option<Letter>, bool, Option<u64>, Vec<(Option<u64>, bool)>) {
+    // The rows of the list are worded from the string tables.
+    let _guard = with_product_strings();
+    (
+        letters::due(state, today, "2.0.0", feed, true),
+        letters::has_unread_news(state, feed),
+        letters::unread_news(state, feed).map(|item| item.id),
+        letters::list_entries(state, Some(today), "2.0.0", feed)
+            .into_iter()
+            .map(|entry| (entry.news, entry.unread))
+            .collect(),
+    )
+}
+
+/// ⭐ **Э130 (решение 208.295): a news item older than the copy is not news to it** — the owner's
+/// word: «новым пользователям не должны показываться новости старше даты их начальной установки».
+/// The feed of 2.0.0 carries №12 of 2026-10-27; a copy first run on 2026-12-09 gets no letter of it,
+/// no reminder, no dot, no entry of the menu and no row of «Последние письма» — on its first day and
+/// any day after.
+#[test]
+fn a_newcomer_is_not_told_news_older_than_its_first_run() {
+    let first = day(2026, 12, 9);
+    let items = [news_of(12, day(2026, 10, 27))];
+    let feed = FeedView {
+        update: None,
+        news: &items,
+    };
+
+    // The control: the same item to a copy that was here before it is a letter, a dot, an entry
+    // and an unread row — so «nothing» below is the rule and not an item that cannot be shown.
+    let before_it = first_run_on(day(2026, 10, 26));
+    assert_eq!(
+        what_the_news_does(&before_it, first, feed),
+        (
+            Some(Letter::News(12)),
+            true,
+            Some(12),
+            vec![(Some(12), true)]
+        ),
+        "a copy older than the item is told of it"
+    );
+
+    let newcomer = first_run_on(first);
+    assert!(letters::predates_first_run(&newcomer, &items[0]));
+    for after in [0, 1, 7, 14, 30] {
+        assert_eq!(
+            what_the_news_does(&newcomer, first.plus_days(after), feed),
+            (None, false, None, vec![]),
+            "a newcomer, {after} days after the first run: nothing of an item older than the copy"
+        );
+    }
+}
+
+/// ⭐ **Э130: the boundary is the day of the first run** — an item of the day before is older than
+/// the copy; an item of the first day itself and of any day after is news, as it was.
+#[test]
+fn news_of_the_first_day_and_later_is_news_to_a_newcomer() {
+    let first = day(2026, 12, 9);
+    let newcomer = first_run_on(first);
+
+    let eve = [news_of(13, first.plus_days(-1))];
+    assert_eq!(
+        what_the_news_does(
+            &newcomer,
+            first,
+            FeedView {
+                update: None,
+                news: &eve,
+            }
+        ),
+        (None, false, None, vec![]),
+        "an item of the day before the first run"
+    );
+
+    for (date, today) in [
+        (first, first),
+        (first.plus_days(1), first.plus_days(1)),
+        (first.plus_days(1), first.plus_days(5)),
+    ] {
+        let items = [news_of(13, date)];
+        let feed = FeedView {
+            update: None,
+            news: &items,
+        };
+        assert!(!letters::predates_first_run(&newcomer, &items[0]));
+        assert_eq!(
+            what_the_news_does(&newcomer, today, feed),
+            (
+                Some(Letter::News(13)),
+                true,
+                Some(13),
+                vec![(Some(13), true)]
+            ),
+            "an item of {date:?} on {today:?}: a letter, a dot, an entry, an unread row"
+        );
+    }
+}
+
+/// ⭐ **Э130: an old item does not stand before a new one.** The schedule shows the oldest unread
+/// first; for a newcomer the old item of the feed is not unread, so the letter, the entry of the menu
+/// and the only row are the new item's.
+#[test]
+fn a_newcomer_is_told_the_new_item_and_not_the_old_one_before_it() {
+    let first = day(2026, 12, 9);
+    let newcomer = first_run_on(first);
+    let items = [
+        news_of(12, day(2026, 10, 27)),
+        news_of(13, first.plus_days(2)),
+    ];
+    let feed = FeedView {
+        update: None,
+        news: &items,
+    };
+
+    assert_eq!(
+        what_the_news_does(&newcomer, first.plus_days(2), feed),
+        (
+            Some(Letter::News(13)),
+            true,
+            Some(13),
+            vec![(Some(13), true)]
+        ),
+    );
+}
+
+/// ⭐ **Э130: nothing changes for a copy that was here before the item** — an unread item still knocks,
+/// is reminded of after seven and fourteen days, keeps the dot afterwards and stands unread in
+/// «Последние письма», exactly as FR-101 had it.
+#[test]
+fn a_copy_older_than_the_item_is_told_and_reminded_as_before() {
+    let mut state = first_run_on(day(2026, 9, 1));
+    let items = [news_of(12, day(2026, 10, 27))];
+    let feed = FeedView {
+        update: None,
+        news: &items,
+    };
+    let arrived = day(2026, 10, 28);
+
+    assert!(!letters::predates_first_run(&state, &items[0]));
+    assert_eq!(
+        letters::due(&state, arrived, "2.0.0", feed, true),
+        Some(Letter::News(12))
+    );
+    letters::after_shown(&mut state, Letter::News(12), arrived, "2.0.0");
+    for after in [7, 14] {
+        assert_eq!(
+            letters::due(&state, arrived.plus_days(after), "2.0.0", feed, true),
+            Some(Letter::News(12)),
+            "the reminder of day {after}"
+        );
+        letters::after_shown(
+            &mut state,
+            Letter::News(12),
+            arrived.plus_days(after),
+            "2.0.0",
+        );
+    }
+    assert_eq!(
+        what_the_news_does(&state, arrived.plus_days(40), feed),
+        (None, true, Some(12), vec![(Some(12), true)]),
+        "after the two reminders: the dot, the entry and the unread row stay until «Прочитано»"
+    );
+}
+
+/// ⭐ **Э130: an item without a date, or a copy that has not counted its first day yet, is as before** —
+/// there is nothing to compare, and an item is not taken away on a guess.
+#[test]
+fn an_undated_item_or_an_uncounted_copy_is_as_before() {
+    let first = day(2026, 12, 9);
+    let undated = [FeedItem {
+        date: None,
+        ..news(12)
+    }];
+    let feed = FeedView {
+        update: None,
+        news: &undated,
+    };
+    assert!(!letters::predates_first_run(
+        &first_run_on(first),
+        &undated[0]
+    ));
+    assert_eq!(
+        what_the_news_does(&first_run_on(first), first, feed),
+        (
+            Some(Letter::News(12)),
+            true,
+            Some(12),
+            vec![(Some(12), true)]
+        ),
+        "an item without a date"
+    );
+
+    let uncounted = Letters {
+        first_run: None,
+        ..first_run_on(first)
+    };
+    let old = [news_of(12, day(2026, 10, 27))];
+    assert!(!letters::predates_first_run(&uncounted, &old[0]));
+}
+
 /// News the feed no longer carries is forgotten — the marks, the reminders and the dot with it.
 #[test]
 fn news_that_has_fallen_out_of_the_feed_is_forgotten_entirely() {
