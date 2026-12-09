@@ -3749,18 +3749,16 @@ fn apply_settings(config: &Config) {
     }
 }
 
-/// ⭐ **The tray icon was chosen** — T-119-5, T-128-4 (208.267): «Флаг» or «Буквы» brings up the
-/// hint by the notification area at every such choice, under ^ or on the taskbar (it says the one or
-/// the other); «Обычный» takes a hint of an earlier choice away.
+/// ⭐ **The tray icon was chosen** — T-119-5, T-128-4 (208.267), Э130 (208.295): «Буквы» brings up
+/// the hint by the notification area at every such choice, under ^ or on the taskbar (it says the one
+/// or the other); «Флаг» and «Обычный» bring none and take a hint of an earlier choice away
+/// ([`crate::corner::hint_on_choice`]).
 fn icon_chosen(hwnd: HWND, icon: crate::settings::TrayIcon) {
-    if icon.follows_layout() {
-        crate::corner::show_icon_hint(
-            hwnd,
-            TRAY_ICON_ID,
-            icon == crate::settings::TrayIcon::Letters,
-        );
-    } else {
-        crate::corner::withdraw_icon_hint();
+    match crate::corner::hint_on_choice(icon) {
+        crate::corner::HintOnChoice::Show => {
+            crate::corner::show_icon_hint(hwnd, TRAY_ICON_ID);
+        }
+        crate::corner::HintOnChoice::Withdraw => crate::corner::withdraw_icon_hint(),
     }
 }
 

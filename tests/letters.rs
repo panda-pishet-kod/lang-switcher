@@ -5439,7 +5439,8 @@ fn the_author_window_fits_the_narrowest_window() {
     assert!(faults.is_empty(), "«От автора»:\n{}", faults.join("\n"));
 }
 
-/// ⭐ **Z11 (решение 208.209): the hint of the flag says the path of the Windows it stands on**, in
+/// ⭐ **Z11 (решение 208.209): the hint of the tray icon says the path of the Windows it stands on**
+/// (the hint of the letters since Э130, решение 208.295 — the flag has none), in
 /// the strings of the built program — Б3 of AUDIT-180: until 1.8.0 it sent everybody to «Панель
 /// задач → Другие значки на панели задач», a section Windows 11 does not have under that name.
 /// Windows 11: «Персонализация → Панель задач → Другие значки области уведомлений», a folded

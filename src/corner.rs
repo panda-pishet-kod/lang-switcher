@@ -211,8 +211,8 @@ fn notification_area() -> Option<RECT> {
 /// The window on the screen — one at a time, on the UI thread: its handle, whom to tell, the box.
 struct Shown {
     hwnd: HWND,
-    /// It is the hint of the tray icon ([`show_icon_hint`]): a new choice of the icon replaces it, the
-    /// choice «Обычный» takes it away.
+    /// It is the hint of the tray icon ([`show_icon_hint`]): a new choice of «Буквы» replaces it, the
+    /// choice «Обычный» or «Флаг» takes it away (Э130).
     hint: bool,
     on_end: fn(End),
     checked: std::cell::Cell<bool>,
@@ -712,20 +712,41 @@ fn crash_ended(end: End) {
 // icon of the letters and «Как скрыть РУС/ENG» — task T-128-4 (решения 208.263, 208.267)
 // -----------------------------------------------------------------------------------------
 
-/// Which hint of the tray icon — T-128-4 (208.267): the icon it is about, the Windows it stands on
-/// and whether the icon stands on the taskbar already.
+/// Which hint of the tray icon — T-128-4 (208.267): the Windows it stands on and whether the icon
+/// stands on the taskbar already. **Only the letters have a hint since stage Э130** (решение 208.295):
+/// the field of the icon it was about went with the hint of the flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HintOf {
     /// Windows 11 (its path of the settings, the page of the site for «Как скрыть РУС/ENG») or 10.
     pub eleven: bool,
-    /// The icon of the letters of the layout, not the flag.
-    pub letters: bool,
     /// The icon stands on the taskbar already, not under ^.
     pub on_bar: bool,
 }
 
-/// What the hint of the flag says under ^ — [`icon_hint_content`] of the flag on the Windows the
-/// program stands on.
+/// ⭐ **What a choice of the tray icon does to the hint** — stage Э130, решение 208.295.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintOnChoice {
+    /// The hint comes up ([`show_icon_hint`]); a hint of an earlier choice still up gives way to it.
+    Show,
+    /// A hint of an earlier choice still up goes ([`withdraw_icon_hint`]); no new one comes.
+    Withdraw,
+}
+
+/// ⭐ **The hint comes only with «Буквы»** — stage Э130, решение 208.295 (it changes 208.267 of
+/// T-128-4). The owner's word: «в настройках когда переключается на флаг всплывающее окно
+/// предлагающее отключить индикатор языка лишнее, оно актуально только для букв». «Флаг» brings none
+/// and, like «Обычный», takes away the hint of «Буквы» chosen before it — it would say what is no
+/// longer so. Pure.
+pub fn hint_on_choice(icon: crate::settings::TrayIcon) -> HintOnChoice {
+    if icon == crate::settings::TrayIcon::Letters {
+        HintOnChoice::Show
+    } else {
+        HintOnChoice::Withdraw
+    }
+}
+
+/// What the hint of the letters says under ^ — [`icon_hint_content`] on the Windows the program
+/// stands on.
 pub fn hint_content() -> Content {
     hint_content_for(
         crate::settings::ui_language(),
@@ -739,25 +760,16 @@ pub fn hint_content_in(language: crate::settings::Language) -> Content {
     hint_content_for(language, true)
 }
 
-/// The text of the hint of the flag by the Windows it stands on — Z11, Б3 of AUDIT-180 (решение
+/// The text of the hint under ^ by the Windows it stands on — Z11, Б3 of AUDIT-180 (решение
 /// 208.209): Windows 11 keeps the switch of the icon in «Персонализация → Панель задач → Другие
 /// значки области уведомлений», a section folded until it is expanded; Windows 10 — behind
-/// «Выберите значки, отображаемые в панели задач» of the same page. Pure.
+/// «Выберите значки, отображаемые в панели задач» of the same page. The words of the letters
+/// («значок с буквами», T-128-4); the flag's words went with its hint (Э130). Pure.
 pub const fn hint_text_id(eleven: bool) -> u16 {
     if eleven {
-        crate::settings::IDS_HINT_TEXT
+        crate::settings::IDS_HINT_TEXT_LETTERS
     } else {
-        crate::settings::IDS_HINT_TEXT_10
-    }
-}
-
-/// The text of the hint under ^ by its icon and its Windows — [`hint_text_id`] for the flag; the
-/// letters say the same with «значок с буквами» (T-128-4). Pure.
-pub const fn hint_text_id_of(eleven: bool, letters: bool) -> u16 {
-    match (letters, eleven) {
-        (false, _) => hint_text_id(eleven),
-        (true, true) => crate::settings::IDS_HINT_TEXT_LETTERS,
-        (true, false) => crate::settings::IDS_HINT_TEXT_LETTERS_10,
+        crate::settings::IDS_HINT_TEXT_LETTERS_10
     }
 }
 
@@ -767,13 +779,13 @@ pub fn hint_content_for(language: crate::settings::Language, eleven: bool) -> Co
         language,
         HintOf {
             eleven,
-            letters: false,
             on_bar: false,
         },
     )
 }
 
-/// ⭐ **What the hint of the tray icon says** — T-119-5, T-128-4 (решения 208.209, 208.267).
+/// ⭐ **What the hint of the tray icon says** — T-119-5, T-128-4 (решения 208.209, 208.267); since
+/// stage Э130 (решение 208.295) the hint of the letters alone.
 ///
 /// The icon under ^: its title, the text of the Windows it stands on, the line about the indicator of
 /// Windows under it, and three buttons one under another — «Открыть Параметры Windows» opens the page
@@ -791,14 +803,6 @@ pub fn icon_hint_content(language: crate::settings::Language, of: HintOf) -> Con
     use crate::settings;
 
     let text = |id| settings::text_in(language, id);
-    let (about, title) = if of.letters {
-        (
-            settings::IDS_CORNER_LETTERS,
-            settings::IDS_HINT_TITLE_LETTERS,
-        )
-    } else {
-        (settings::IDS_CORNER_FLAG, settings::IDS_HINT_TITLE)
-    };
     let hide = (
         text(settings::IDS_HINT_HIDE),
         Action::Show(hide_address(language, of.eleven)),
@@ -807,7 +811,7 @@ pub fn icon_hint_content(language: crate::settings::Language, of: HintOf) -> Con
         (text(settings::IDS_HINT_INDICATOR), None, hide, None)
     } else {
         (
-            text(hint_text_id_of(of.eleven, of.letters)),
+            text(hint_text_id(of.eleven)),
             Some(text(settings::IDS_HINT_INDICATOR)),
             (
                 text(settings::IDS_HINT_OPEN),
@@ -817,8 +821,8 @@ pub fn icon_hint_content(language: crate::settings::Language, of: HintOf) -> Con
         )
     };
     Content {
-        about: text(about),
-        title: text(title),
+        about: text(settings::IDS_CORNER_LETTERS),
+        title: text(settings::IDS_HINT_TITLE_LETTERS),
         text: words,
         note,
         link: None,
@@ -849,14 +853,14 @@ pub fn hide_address(language: crate::settings::Language, eleven: bool) -> &'stat
     }
 }
 
-/// ⭐ **The flag or the letters were chosen** (T-128-4, 208.267): the hint comes up at every such
-/// choice, whether the icon stands under ^ or on the taskbar already (it says the one or the other);
-/// a hint of an earlier choice still up gives way to it. Answers whether it came.
-pub fn show_icon_hint(owner: HWND, icon_id: u32, letters: bool) -> bool {
+/// ⭐ **The letters were chosen** (T-128-4, 208.267; since Э130, 208.295, the letters alone —
+/// [`hint_on_choice`]): the hint comes up at every such choice, whether the icon stands under ^ or on
+/// the taskbar already (it says the one or the other); a hint of an earlier choice still up gives way
+/// to it. Answers whether it came.
+pub fn show_icon_hint(owner: HWND, icon_id: u32) -> bool {
     withdraw_icon_hint();
     let of = HintOf {
         eleven: crate::letters::report::windows_is_eleven(),
-        letters,
         on_bar: flag_on_the_bar(owner, icon_id),
     };
     show_as(
@@ -867,7 +871,7 @@ pub fn show_icon_hint(owner: HWND, icon_id: u32, letters: bool) -> bool {
     )
 }
 
-/// The choice «Обычный», or another choice of the icon, takes the hint of the earlier choice away —
+/// The choice «Обычный» or «Флаг» ([`hint_on_choice`], Э130) takes the hint of an earlier choice away —
 /// it would say what is no longer so. Any other window in the corner stays.
 pub fn withdraw_icon_hint() {
     let hint_up = SHOWN.with(|shown| shown.borrow().as_ref().is_some_and(|state| state.hint));

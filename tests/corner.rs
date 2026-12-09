@@ -270,26 +270,63 @@ fn the_hint_of_the_flag_stays_after_its_main_button() {
     }
 }
 
+/// ⭐ **Э130 (решение 208.295): the hint comes only with «Буквы»** — the owner's word: «в настройках
+/// когда переключается на флаг всплывающее окно предлагающее отключить индикатор языка лишнее, оно
+/// актуально только для букв». «Буквы» brings it up; «Флаг», like «Обычный», brings none and takes away
+/// one that is up, so «Буквы» → «Флаг» leaves no hint. Until 2.0.0 (T-128-4, 208.267) «Флаг» brought one
+/// too.
+#[test]
+fn the_hint_comes_only_with_the_letters() {
+    use lang_switcher::corner::{HintOnChoice, hint_on_choice};
+    use lang_switcher::settings::TrayIcon;
+
+    assert_eq!(
+        hint_on_choice(TrayIcon::Letters),
+        HintOnChoice::Show,
+        "«Буквы»: the hint comes"
+    );
+    assert_eq!(
+        hint_on_choice(TrayIcon::Flag),
+        HintOnChoice::Withdraw,
+        "«Флаг»: no hint, and the hint of «Буквы» chosen before goes"
+    );
+    assert_eq!(
+        hint_on_choice(TrayIcon::Plain),
+        HintOnChoice::Withdraw,
+        "«Обычный»: no hint, as before"
+    );
+    assert_eq!(
+        TrayIcon::ALL.len(),
+        3,
+        "every choice of the icon is answered above"
+    );
+}
+
 /// ⭐ **Z11 (решение 208.209): the hint names the page of Settings of the Windows it stands on** —
 /// Б3 of AUDIT-180. The build decides (22000 and up is Windows 11): Windows 11 has its string,
-/// Windows 10 its own (the words — `tests\letters.rs`, `the_hint_says_the_path_of_its_windows`).
+/// Windows 10 its own (the words — `tests\letters.rs`, `the_hint_says_the_path_of_its_windows`). The
+/// words of the letters since Э130 (решение 208.295): the flag has no hint.
 #[test]
 fn the_hint_names_the_page_of_this_windows() {
     use lang_switcher::letters::report::build_is_eleven;
     use lang_switcher::settings;
 
-    assert_eq!(corner::hint_text_id(true), settings::IDS_HINT_TEXT);
-    assert_eq!(corner::hint_text_id(false), settings::IDS_HINT_TEXT_10);
+    assert_eq!(corner::hint_text_id(true), settings::IDS_HINT_TEXT_LETTERS);
+    assert_eq!(
+        corner::hint_text_id(false),
+        settings::IDS_HINT_TEXT_LETTERS_10
+    );
     assert!(build_is_eleven("22000") && build_is_eleven(" 26100 "));
     assert!(!build_is_eleven("19045") && !build_is_eleven("21999") && !build_is_eleven(""));
 }
 
 /// ⭐ **T-128-4 (решения 208.263, 208.267): the hint says its icon and where it stands.** Under ^: the
-/// header, the title and the text of its icon (the letters say «значок с буквами») and of its
-/// Windows, the line about the indicator of Windows under the text, and three buttons —
-/// «Открыть Параметры Windows», «Как скрыть РУС/ENG», «Понятно». On the taskbar already: no word
-/// about pinning and no «Открыть Параметры Windows» — the line about the indicator is the text,
-/// «Как скрыть РУС/ENG» the main button; the same strings, none new.
+/// header, the title and the text of the letters («значок с буквами») and of its Windows, the line
+/// about the indicator of Windows under the text, and three buttons — «Открыть Параметры Windows»,
+/// «Как скрыть РУС/ENG», «Понятно». On the taskbar already: no word about pinning and no «Открыть
+/// Параметры Windows» — the line about the indicator is the text, «Как скрыть РУС/ENG» the main
+/// button; the same strings, none new. Since Э130 (решение 208.295) the hint is the letters' alone,
+/// and not one word of the flag's is in it.
 #[test]
 fn the_hint_says_its_icon_and_where_it_stands() {
     use lang_switcher::corner::{Action, HintOf, icon_hint_content};
@@ -300,13 +337,22 @@ fn the_hint_says_its_icon_and_where_it_stands() {
     // comparison below would hold for any string.
     let ru = |id| settings::text_in(Language::Ru, id);
     assert_eq!(ru(settings::IDS_HINT_HIDE), "Как скрыть РУС/ENG");
+    let flags_words = [
+        settings::IDS_CORNER_FLAG,
+        settings::IDS_HINT_TITLE,
+        settings::IDS_HINT_TEXT,
+        settings::IDS_HINT_TEXT_10,
+    ];
     for (one, other) in [
         (settings::IDS_HINT_TEXT, settings::IDS_HINT_TEXT_LETTERS),
         (
             settings::IDS_HINT_TEXT_10,
             settings::IDS_HINT_TEXT_LETTERS_10,
         ),
-        (settings::IDS_HINT_TEXT, settings::IDS_HINT_TEXT_10),
+        (
+            settings::IDS_HINT_TEXT_LETTERS,
+            settings::IDS_HINT_TEXT_LETTERS_10,
+        ),
         (settings::IDS_HINT_TITLE, settings::IDS_HINT_TITLE_LETTERS),
         (settings::IDS_CORNER_FLAG, settings::IDS_CORNER_LETTERS),
         (settings::IDS_HINT_OPEN, settings::IDS_HINT_HIDE),
@@ -320,41 +366,41 @@ fn the_hint_says_its_icon_and_where_it_stands() {
     for language in [Language::Ru, Language::En, Language::He] {
         let text = |id| settings::text_in(language, id);
         for eleven in [true, false] {
-            for letters in [false, true] {
-                let at = format!("{language:?} eleven {eleven} letters {letters}");
-                let hide = (
-                    text(settings::IDS_HINT_HIDE),
-                    Action::Show(corner::hide_address(language, eleven)),
-                );
-                let ok = Some((text(settings::IDS_CORNER_OK), Action::Close));
-                let (about, title, pinning) = match (letters, eleven) {
-                    (false, true) => (
-                        settings::IDS_CORNER_FLAG,
-                        settings::IDS_HINT_TITLE,
-                        settings::IDS_HINT_TEXT,
-                    ),
-                    (false, false) => (
-                        settings::IDS_CORNER_FLAG,
-                        settings::IDS_HINT_TITLE,
-                        settings::IDS_HINT_TEXT_10,
-                    ),
-                    (true, true) => (
-                        settings::IDS_CORNER_LETTERS,
-                        settings::IDS_HINT_TITLE_LETTERS,
-                        settings::IDS_HINT_TEXT_LETTERS,
-                    ),
-                    (true, false) => (
-                        settings::IDS_CORNER_LETTERS,
-                        settings::IDS_HINT_TITLE_LETTERS,
-                        settings::IDS_HINT_TEXT_LETTERS_10,
-                    ),
-                };
+            let at = format!("{language:?} eleven {eleven}");
+            let hide = (
+                text(settings::IDS_HINT_HIDE),
+                Action::Show(corner::hide_address(language, eleven)),
+            );
+            let ok = Some((text(settings::IDS_CORNER_OK), Action::Close));
+            let (about, title, pinning) = if eleven {
+                (
+                    settings::IDS_CORNER_LETTERS,
+                    settings::IDS_HINT_TITLE_LETTERS,
+                    settings::IDS_HINT_TEXT_LETTERS,
+                )
+            } else {
+                (
+                    settings::IDS_CORNER_LETTERS,
+                    settings::IDS_HINT_TITLE_LETTERS,
+                    settings::IDS_HINT_TEXT_LETTERS_10,
+                )
+            };
 
+            for on_bar in [false, true] {
+                let hint = icon_hint_content(language, HintOf { eleven, on_bar });
+                for word in [&hint.about, &hint.title, &hint.text] {
+                    assert!(
+                        flags_words.iter().all(|id| *word != text(*id)),
+                        "{at} on bar {on_bar}: a word of the flag in the hint — {word}"
+                    );
+                }
+            }
+
+            {
                 let under = icon_hint_content(
                     language,
                     HintOf {
                         eleven,
-                        letters,
                         on_bar: false,
                     },
                 );
@@ -385,7 +431,6 @@ fn the_hint_says_its_icon_and_where_it_stands() {
                     language,
                     HintOf {
                         eleven,
-                        letters,
                         on_bar: true,
                     },
                 );
@@ -411,11 +456,10 @@ fn the_hint_says_its_icon_and_where_it_stands() {
                 language,
                 HintOf {
                     eleven: true,
-                    letters: false,
                     on_bar: false
                 }
             ),
-            "{language:?}: what the instruments measure is the flag under ^ on Windows 11"
+            "{language:?}: what the instruments measure is the letters under ^ on Windows 11"
         );
     }
 }
@@ -444,14 +488,13 @@ fn how_to_hide_the_indicator_opens_its_page_and_the_hint_stays() {
     }
 
     for eleven in [true, false] {
-        for letters in [false, true] {
+        {
             let hide = corner::hide_address(Language::Ru, eleven);
-            let at = format!("eleven {eleven} letters {letters}");
+            let at = format!("eleven {eleven}");
             let under = icon_hint_content(
                 Language::Ru,
                 HintOf {
                     eleven,
-                    letters,
                     on_bar: false,
                 },
             );
@@ -476,7 +519,6 @@ fn how_to_hide_the_indicator_opens_its_page_and_the_hint_stays() {
                 Language::Ru,
                 HintOf {
                     eleven,
-                    letters,
                     on_bar: true,
                 },
             );
