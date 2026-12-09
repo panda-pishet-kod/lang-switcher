@@ -1042,14 +1042,14 @@ fn first_run_on(first: Date) -> Letters {
     }
 }
 
+/// What [`what_the_news_does`] answers: the letter of the day, the dot, the item the entry of the menu
+/// opens, and the rows of the list as `(news, unread)`.
+type NewsDoes = (Option<Letter>, bool, Option<u64>, Vec<(Option<u64>, bool)>);
+
 /// Everything a news item can do to a copy on `today`: the letter of the day, the dot of FR-90 (and
 /// the entry of FR-91, which stands on the same answer — `letters::pending`), the item the entry
 /// opens, and the rows of «Последние письма» — `(due, dot, entry opens, rows)`.
-fn what_the_news_does(
-    state: &Letters,
-    today: Date,
-    feed: FeedView<'_>,
-) -> (Option<Letter>, bool, Option<u64>, Vec<(Option<u64>, bool)>) {
+fn what_the_news_does(state: &Letters, today: Date, feed: FeedView<'_>) -> NewsDoes {
     // The rows of the list are worded from the string tables.
     let _guard = with_product_strings();
     (
