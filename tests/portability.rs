@@ -50,13 +50,23 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The folders read whole: every file below them, at any depth. `res` since stage L10N
-/// (T-L10N-2): the strings of the interface are text there now, `res/lang/<tag>.rc`.
-const FOLDERS: [&str; 6] = ["src", "tests", "tools", "installer", ".github", "res"];
+/// (T-L10N-2): the strings of the interface are text there now, `res/lang/<tag>.rc`. `docs` since
+/// stage E131 (T-131-4): the technical sections of the two old READMEs live there now, in Russian
+/// and English, beside the animated pictures of the front page (the `svg` are text, the `gif` not).
+const FOLDERS: [&str; 7] = [
+    "src",
+    "tests",
+    "tools",
+    "installer",
+    ".github",
+    "res",
+    "docs",
+];
 
 /// The files of the root this sweep insists on finding — a list that no longer matches the root
 /// is a list that has stopped describing what it reads. Every other file of the root is read as
 /// well; these are only the ones whose absence fails the test.
-const ROOT_FILES: [&str; 18] = [
+const ROOT_FILES: [&str; 21] = [
     ".gitattributes",
     ".gitignore",
     // Stage E117, task T-117-4: how the program is built, in English.
@@ -67,6 +77,11 @@ const ROOT_FILES: [&str; 18] = [
     "build.rs",
     // Stage E117, task T-117-2: the log of versions moved here out of the README.
     "CHANGELOG.md",
+    // Stage E131, task T-131-4: the new front page is short, and what the two old READMEs held went
+    // into these files and into `docs\` — the same sweeps read them.
+    "BUILDING.md",
+    "CHANGELOG.ru.md",
+    "PRIVACY.md",
     "CLA.md",
     "Cargo.lock",
     "Cargo.toml",
@@ -93,13 +108,21 @@ const NOT_OF_THE_TREE: [&str; 2] = [".git", "tools/local.ps1"];
 /// File kinds that are not text: the icons and sounds of `res\`, and whatever a build or an
 /// installer compile may leave under a folder of [`FOLDERS`]; `bin` is the table of letter
 /// statistics, `res/letter-stats-en.bin`.
-const BINARY_EXTENSIONS: [&str; 11] = [
-    "ico", "png", "bmp", "wav", "exe", "dll", "pdb", "lib", "exp", "res", "bin",
+const BINARY_EXTENSIONS: [&str; 12] = [
+    "ico", "png", "bmp", "wav", "exe", "dll", "pdb", "lib", "exp", "res", "bin", "gif",
 ];
 
 /// Files of the tree that the walk must have read, or the walk is not the walk this test claims.
-const MUST_BE_READ: [&str; 8] = [
+const MUST_BE_READ: [&str; 14] = [
     "README.md",
+    // Stage E131, task T-131-4: the files the old READMEs were split into, and one picture that
+    // is text.
+    "BUILDING.md",
+    "PRIVACY.md",
+    "CHANGELOG.ru.md",
+    "docs/certificate.ru.md",
+    "docs/hotkey.md",
+    "docs/img/anim-ru-a-light.svg",
     "res/lang/en.rc",
     "SPEC.md",
     "installer/LangSwitcher.iss",

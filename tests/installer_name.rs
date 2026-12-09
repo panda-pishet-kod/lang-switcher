@@ -28,7 +28,21 @@ const OLD_NAMES: [&str; 2] = ["Lang Switcher for Windows", "Lang Switcher для
 const MARK: &str = "UntilE100";
 
 /// The part of the tree the old name has to leave.
-const SWEPT: [&str; 5] = ["installer", "tools", "README.md", "README.ru.md", "SPEC.md"];
+///
+/// Stage E131 (task T-131-4): the front page moved to the short bilingual `README.md`, and what the
+/// two old READMEs held went into `BUILDING.md`, `PRIVACY.md`, `CHANGELOG.ru.md` and the folder
+/// `docs\` — those are swept too, so the old name cannot come back through a moved section.
+const SWEPT: [&str; 9] = [
+    "installer",
+    "tools",
+    "README.md",
+    "README.ru.md",
+    "SPEC.md",
+    "BUILDING.md",
+    "PRIVACY.md",
+    "CHANGELOG.ru.md",
+    "docs",
+];
 
 /// Not of the tree: the machine's own values (stage E89, untracked) and the output of the compiler
 /// of the installer.
