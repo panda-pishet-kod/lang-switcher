@@ -48,6 +48,7 @@ Punto Switcher и Caramba Switcher известны автоматическим
 - [Конвертер раскладки онлайн](https://panda-pishet-kod.dev/raskladka/) — исправить текст без установки
 - [Как сменить раскладку клавиатуры в Windows](https://panda-pishet-kod.dev/blog/kak-smenit-raskladku-klaviatury/) · [не переключается язык на клавиатуре](https://panda-pishet-kod.dev/blog/ne-pereklyuchaetsya-yazyk/)
 - Ошибка или идея — напишите мне: [Issues](https://github.com/panda-pishet-kod/lang-switcher/issues) или «Написать автору…» в меню программы
+- Вся документация — [docs/](docs/README.md)
 
 ---
 
@@ -73,6 +74,8 @@ Unlike an automatic keyboard layout switcher, Lang Switcher never guesses: it co
 **Download:** [Releases](https://github.com/panda-pishet-kod/lang-switcher/releases/latest) · [download page](https://panda-pishet-kod.dev/en/langswitcher/download/). I sign the installer with my own certificate, not one from a certificate authority, so your browser and Windows will warn you — the download page shows what to click.
 
 **Help:** [questions and answers](https://panda-pishet-kod.dev/en/langswitcher/docs/) · [no Pause/Break key?](https://panda-pishet-kod.dev/en/langswitcher/docs/hotkey/) · [keyboard layout converter online](https://panda-pishet-kod.dev/en/keyboard-layout-converter/) · [Issues](https://github.com/panda-pishet-kod/lang-switcher/issues)
+
+All docs — [docs/](docs/README.md)
 
 <details><summary>Для разработчиков · For developers</summary>
 
