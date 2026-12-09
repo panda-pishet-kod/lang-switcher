@@ -957,8 +957,9 @@ impl Tray {
             return;
         };
 
-        // Task T-128-2: the choice «Буквы» shows the plate of the letters for every layout, the
-        // flag of a country included; «Флаг» — the flag, and the plate where there is none.
+        // Task T-128-2: the choice «Буквы» shows the letters for every layout, the flag of a country
+        // included — bare, without the plate, since Э130 (решение 208.296); «Флаг» — the flag, and
+        // the plate where there is none.
         let face = if self.config.general.tray_icon == crate::settings::TrayIcon::Letters {
             crate::flags::letters_of(flag.layout)
         } else {
@@ -3749,18 +3750,16 @@ fn apply_settings(config: &Config) {
     }
 }
 
-/// ⭐ **The tray icon was chosen** — T-119-5, T-128-4 (208.267): «Флаг» or «Буквы» brings up the
-/// hint by the notification area at every such choice, under ^ or on the taskbar (it says the one or
-/// the other); «Обычный» takes a hint of an earlier choice away.
+/// ⭐ **The tray icon was chosen** — T-119-5, T-128-4 (208.267), Э130 (208.295): «Буквы» brings up
+/// the hint by the notification area at every such choice, under ^ or on the taskbar (it says the one
+/// or the other); «Флаг» and «Обычный» bring none and take a hint of an earlier choice away
+/// ([`crate::corner::hint_on_choice`]).
 fn icon_chosen(hwnd: HWND, icon: crate::settings::TrayIcon) {
-    if icon.follows_layout() {
-        crate::corner::show_icon_hint(
-            hwnd,
-            TRAY_ICON_ID,
-            icon == crate::settings::TrayIcon::Letters,
-        );
-    } else {
-        crate::corner::withdraw_icon_hint();
+    match crate::corner::hint_on_choice(icon) {
+        crate::corner::HintOnChoice::Show => {
+            crate::corner::show_icon_hint(hwnd, TRAY_ICON_ID);
+        }
+        crate::corner::HintOnChoice::Withdraw => crate::corner::withdraw_icon_hint(),
     }
 }
 

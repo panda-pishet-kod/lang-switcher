@@ -188,14 +188,16 @@ fn a_country_without_a_flag_gets_a_plate_with_letters() {
     );
 }
 
-/// **Task T-128-2 — the choice «Буквы»: the plate of the letters of the language for every
-/// layout,** a country with a flag included (решение 208.263 (4)); the letters are the two a layout
-/// without a flag shows under «Флаг» (п. 2 of the ТЗ: «тот же код языка, что у букв сейчас»).
+/// **Task T-128-2 — the choice «Буквы»: the letters of the language for every layout,** a country
+/// with a flag included (решение 208.263 (4)); the letters are the two a layout without a flag shows
+/// on its plate under «Флаг» (п. 2 of the ТЗ: «тот же код языка, что у букв сейчас»). Since stage
+/// Э130 (решение 208.296) without the plate — [`Face::Letters`]; the plate stays the face of a country
+/// without a flag under «Флаг».
 ///
 /// Red before (on `df30cf3`): `flags::letters_of_language` does not exist — the test does not build;
 /// the experiment of the report shows what it catches.
 #[test]
-fn the_letters_are_the_plate_of_the_language_for_every_layout() {
+fn the_letters_are_the_letters_of_the_language_for_every_layout() {
     for (language, letters, flagged) in [
         (0x0409, "EN", true),
         (0x0419, "RU", true),
@@ -205,7 +207,7 @@ fn the_letters_are_the_plate_of_the_language_for_every_layout() {
     ] {
         assert_eq!(
             flags::letters_of_language(language),
-            Face::Plate(letters.to_owned()),
+            Face::Letters(letters.to_owned()),
             "{language:#06X}: the letters of its language"
         );
         assert_eq!(
@@ -217,6 +219,178 @@ fn the_letters_are_the_plate_of_the_language_for_every_layout() {
 
     assert_eq!(flags::plate_from(Some("eo")), Face::Plate("EO".to_owned()));
     assert_eq!(flags::plate_from(None), Face::Plate("?".to_owned()));
+    assert_eq!(
+        flags::letters_from(Some("eo")),
+        Face::Letters("EO".to_owned())
+    );
+    assert_eq!(flags::letters_from(None), Face::Letters("?".to_owned()));
+}
+
+/// The look of the letters at `size` on a light or a dark taskbar.
+fn look_of(size: u32, dark_bar: bool) -> Look {
+    Look {
+        size,
+        paused: false,
+        unread: false,
+        dark_bar,
+    }
+}
+
+/// The box of the pixels with any alpha — `(x0, y0, x1, y1)`, ends exclusive.
+fn ink_box(pixels: &[[u8; 4]], size: u32) -> (u32, u32, u32, u32) {
+    let mut found = (size, size, 0, 0);
+    for y in 0..size {
+        for x in 0..size {
+            if at(pixels, size, x, y).3 > 0 {
+                found = (
+                    found.0.min(x),
+                    found.1.min(y),
+                    found.2.max(x + 1),
+                    found.3.max(y + 1),
+                );
+            }
+        }
+    }
+    found
+}
+
+/// ⭐ **Э130 (решение 208.296): the letters of «Буквы» stand bare in the whole cell** — вариант
+/// «В — полужирные» of the mock-up `tray-letters-clear`. At every size the program gives the tray
+/// (16, 20, 24, 32) and on both taskbars: the corners and most of the square transparent (no plate);
+/// every pixel that is drawn at all is the ink of the program for its taskbar (`#2B2F36` light,
+/// `#E9ECF0` dark), so the smoothing is in the alpha alone; the ink reaches across the cell one way
+/// and is centred both ways. The wide pairs MM and WW too.
+#[test]
+fn the_letters_stand_bare_in_the_whole_cell() {
+    for letters in ["RU", "EN", "MM", "WW"] {
+        for size in [16u32, 20, 24, 32] {
+            for dark_bar in [false, true] {
+                let what = format!("{letters} at {size}, dark bar {dark_bar}");
+                let pixels =
+                    flags::render(&Face::Letters(letters.to_owned()), look_of(size, dark_bar));
+                assert_eq!(pixels.len(), (size * size) as usize, "{what}");
+
+                for (x, y) in [(0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)] {
+                    assert_eq!(at(&pixels, size, x, y).3, 0, "{what}: corner ({x}, {y})");
+                }
+                let clear = pixels.iter().filter(|p| p[3] == 0).count();
+                assert!(
+                    clear * 100 >= (size * size) as usize * 45,
+                    "{what}: the ground is transparent — {clear} of {} clear",
+                    size * size
+                );
+
+                let ink = if dark_bar {
+                    (233, 236, 240)
+                } else {
+                    (43, 47, 54)
+                };
+                for p in pixels.iter().filter(|p| p[3] > 0) {
+                    assert_eq!((p[2], p[1], p[0]), ink, "{what}: the ink of its taskbar");
+                }
+                assert!(
+                    pixels.iter().any(|p| p[3] >= 200),
+                    "{what}: the strokes are near solid somewhere"
+                );
+
+                let (x0, y0, x1, y1) = ink_box(&pixels, size);
+                assert!(
+                    (x1 - x0).max(y1 - y0) + 1 >= size,
+                    "{what}: the ink reaches across the cell — box {x0},{y0} to {x1},{y1}"
+                );
+                assert!(
+                    x0.abs_diff(size - x1) <= 1 && y0.abs_diff(size - y1) <= 1,
+                    "{what}: centred — box {x0},{y0} to {x1},{y1}"
+                );
+            }
+        }
+    }
+}
+
+/// ⭐ **Э130: the size of the letters is the largest whose ink fits the cell** — by the ink, not by
+/// the cell of the font: at the size found the ink is inside the square of the icon in sub-pixels
+/// both ways and takes at least nine tenths of it one way; one size up it is not inside. The wide
+/// pairs MM and WW fit as RU does.
+#[test]
+fn the_letters_fit_the_cell_by_their_ink_at_the_largest_size() {
+    for letters in ["RU", "EN", "MM", "WW"] {
+        for size in [16u32, 20, 24, 32] {
+            let what = format!("{letters} at {size}");
+            let room = (size * flags::LETTERS_SUB) as i32;
+            let fit = flags::letters_fit(letters, size, flags::LETTERS_FAMILY)
+                .unwrap_or_else(|| panic!("{what}: Segoe UI Semibold draws on this machine"));
+
+            assert!(
+                fit.ink.0 <= room && fit.ink.1 <= room,
+                "{what}: the ink {:?} inside {room}",
+                fit.ink
+            );
+            assert!(
+                fit.ink.0.max(fit.ink.1) * 10 >= room * 9,
+                "{what}: the ink {:?} takes the cell one way ({room})",
+                fit.ink
+            );
+
+            // The measure is the picture's: the box of the pixels drawn is the measured ink in whole
+            // pixels (the quarter-pixel placement may add up to two). A measure of anything but the
+            // ink — the cell of the font — would fit itself and pass every line above.
+            let pixels = flags::render(&Face::Letters(letters.to_owned()), look_of(size, false));
+            let (x0, y0, x1, y1) = ink_box(&pixels, size);
+            let sub = flags::LETTERS_SUB as i32;
+            for (drawn, measured, side) in [
+                ((x1 - x0) as i32, fit.ink.0, "wide"),
+                ((y1 - y0) as i32, fit.ink.1, "high"),
+            ] {
+                assert!(
+                    (measured / sub..=measured / sub + 2).contains(&drawn),
+                    "{what}: the picture is {drawn} px {side}, the measure {measured} sub-pixels"
+                );
+            }
+
+            let (w, h) = flags::letters_ink_at(letters, flags::LETTERS_FAMILY, fit.em + 1)
+                .unwrap_or_else(|| panic!("{what}: one size up draws"));
+            assert!(
+                w > room || h > room,
+                "{what}: one size up ({}) the ink {w} × {h} is still inside {room} — not the largest",
+                fit.em + 1
+            );
+        }
+    }
+}
+
+/// ⭐ **Э130: without the font, the dotted letters without a plate.** A family the system does not
+/// have is mapped by GDI to another without a word; the program sees it and draws the dotted
+/// letters 5 × 7 of the plate in the ink of the letters, nothing round them.
+#[test]
+fn without_the_font_the_letters_fall_back_to_dots_without_a_plate() {
+    const NONE: &str = "Lang Switcher E130 no such family";
+
+    assert_eq!(flags::letters_coverage("RU", 16, NONE), None);
+    assert_eq!(flags::letters_fit("RU", 16, NONE), None);
+
+    for size in [16u32, 32] {
+        for dark_bar in [false, true] {
+            let what = format!("{size}, dark bar {dark_bar}");
+            let pixels = flags::render_letters_in("RU", look_of(size, dark_bar), NONE);
+            let ink = if dark_bar {
+                (233, 236, 240)
+            } else {
+                (43, 47, 54)
+            };
+            let drawn: Vec<_> = pixels.iter().filter(|p| p[3] > 0).collect();
+
+            assert!(!drawn.is_empty(), "{what}: the letters are there");
+            assert!(
+                drawn.len() * 100 <= (size * size) as usize * 35,
+                "{what}: no plate — {} of {} drawn",
+                drawn.len(),
+                size * size
+            );
+            for p in drawn {
+                assert_eq!((p[2], p[1], p[0]), ink, "{what}: the ink of the letters");
+            }
+        }
+    }
 }
 
 /// **Task T-128-2 — the plate of the letters at every size and on both taskbars** (п. 2 of the ТЗ,
@@ -314,7 +488,9 @@ fn dump_the_plates_of_the_letters() {
                     unread: false,
                     dark_bar,
                 };
-                let face = flags::letters_of_language(if code == "RU" { 0x0419 } else { 0x0409 });
+                // The plate of T-128-2 (вариант А); since Э130 «Буквы» are bare letters, and the
+                // plate is the face of a country without a flag under «Флаг».
+                let face = flags::plate_from(Some(if code == "RU" { "ru" } else { "en" }));
                 let tiles: Vec<String> = flags::render(&face, look)
                     .iter()
                     .map(|p| {
@@ -404,20 +580,24 @@ fn every_layout_in_the_registry_of_windows_gives_a_flag_or_a_plate() {
             Face::Flag(_) => with_flag += 1,
             Face::Plate(letters) => {
                 assert!(!letters.is_empty(), "{language:#06X}: a plate has letters");
-                // T-128-2: the choice «Буквы» shows the very plate «Флаг» shows here.
+                // T-128-2: the choice «Буквы» shows the very letters «Флаг» shows on the plate here
+                // — without the plate since Э130 (решение 208.296).
                 assert_eq!(
                     flags::letters_of_language(*language),
-                    Face::Plate(letters.clone()),
+                    Face::Letters(letters.clone()),
                     "{language:#06X}: the letters are the ones of the plate"
                 );
                 plates.push(format!("{language:04X}:{letters}"));
             }
+            Face::Letters(letters) => {
+                panic!("{language:#06X}: «Флаг» shows a flag or a plate, not bare {letters}")
+            }
         }
 
-        // T-128-2: under «Буквы» every layout is a plate with letters, never a flag.
+        // T-128-2, Э130: under «Буквы» every layout is its letters, never a flag.
         assert!(
-            matches!(flags::letters_of_language(*language), Face::Plate(ref l) if !l.is_empty()),
-            "{language:#06X}: a plate of letters for every layout"
+            matches!(flags::letters_of_language(*language), Face::Letters(ref l) if !l.is_empty()),
+            "{language:#06X}: the letters for every layout"
         );
 
         // And every face draws.

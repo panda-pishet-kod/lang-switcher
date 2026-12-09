@@ -1744,18 +1744,24 @@ pub const IDS_CORNER_OK: u16 = 3272;
 /// «Больше не показывать окна обновлений» — the check box of the window «Обновлено», T-119-6.
 pub const IDS_RELEASE_NEVER: u16 = 3273;
 /// «флаг раскладки» — what the hint of the flag is about (its header), T-119-5.
+///
+/// ⚠ **Not shown since stage Э130** (решение 208.295: «Флаг» brings no hint), as [`IDS_HINT_TITLE`],
+/// [`IDS_HINT_TEXT`] and [`IDS_HINT_TEXT_10`]: the four strings stay in the resources and in
+/// [`INTERFACE_STRINGS`], which mirror each other.
 pub const IDS_CORNER_FLAG: u16 = 3274;
 /// «письмо» — what the window in the corner that knocks with a letter is about (its header), T-120-16.
 /// Block 3293…3295 of stage E120.
 pub const IDS_CORNER_LETTER: u16 = 3293;
-/// «Флаг раскладки включён» — the title of the hint, T-119-5.
+/// «Флаг раскладки включён» — the title of the hint, T-119-5. Not shown since Э130 ([`IDS_CORNER_FLAG`]).
 pub const IDS_HINT_TITLE: u16 = 3275;
-/// «Чтобы флаг всегда был виден на панели задач, …» — the text of the hint, T-119-5.
+/// «Чтобы флаг всегда был виден на панели задач, …» — the text of the hint, T-119-5. Not shown since
+/// Э130 ([`IDS_CORNER_FLAG`]).
 pub const IDS_HINT_TEXT: u16 = 3276;
 /// «Открыть Параметры Windows» — the main button of the hint, T-119-5.
 pub const IDS_HINT_OPEN: u16 = 3277;
 /// The text of the hint on Windows 10 — Z11 of AUDIT-180 (решение 208.209): the path to «Выберите
-/// значки, отображаемые в панели задач»; [`IDS_HINT_TEXT`] holds Windows 11's.
+/// значки, отображаемые в панели задач»; [`IDS_HINT_TEXT`] holds Windows 11's. Not shown since Э130
+/// ([`IDS_CORNER_FLAG`]).
 pub const IDS_HINT_TEXT_10: u16 = 3340;
 
 // ⭐ Stage E128 — the tray icon «Обычный | Флаг | Буквы», the hint with «Как скрыть РУС/ENG» and the

@@ -672,10 +672,12 @@ pub fn update_is_pending<'a>(version: &str, feed: FeedView<'a>) -> Option<&'a Fe
 /// shown and not acknowledged is due again seven and then fourteen days after **its own first
 /// showing**, and after the second reminder never again — from there on it is the dot on the
 /// icon (FR-90) and the entry in the menu (FR-91) until «Прочитано» is pressed.
+///
+/// ⭐ An item older than this copy ([`predates_first_run`]) is never due — stage Э130.
 pub fn news_due(state: &Letters, today: Date, feed: FeedView<'_>) -> Option<u64> {
     feed.news
         .iter()
-        .filter(|item| !state.is_read(item.id))
+        .filter(|item| !is_done_with(state, item))
         .find(|item| match state.first_shown_on(item.id) {
             None => true,
             Some(first) => {
@@ -787,9 +789,40 @@ pub fn days_until_feed_read(state: &Letters, today: Date) -> i64 {
     }
 }
 
-/// Whether the icon carries the dot of FR-90 — an unread news item among the ones kept.
+/// Whether the icon carries the dot of FR-90 — an unread news item among the ones kept. The entry
+/// «Новость» of the menu (FR-91) stands on the same answer ([`pending`]). An item older than this
+/// copy ([`predates_first_run`]) is not unread — stage Э130.
 pub fn has_unread_news(state: &Letters, feed: FeedView<'_>) -> bool {
-    feed.news.iter().any(|item| !state.is_read(item.id))
+    feed.news.iter().any(|item| !is_done_with(state, item))
+}
+
+/// ⭐ **Whether a news item is older than this copy** — stage Э130, решение 208.295. The owner's
+/// word: «новым пользователям не должны показываться новости старше даты их начальной установки».
+///
+/// An item the author dated **before the day of the first run** ([`Letters::first_run`]) is, for this
+/// copy, done with as if read: no letter and no reminder ([`news_due`]), no dot of FR-90 and no entry
+/// of FR-91 ([`has_unread_news`], [`unread_news`]), no row of «Последние письма» ([`list_entries`]).
+/// An item of the first day itself and of any day after is news, as it was; so is every item to a
+/// copy that was here before it — the rule changes nothing for those who have used the program.
+///
+/// No date in the item, or no first run counted yet — `false`, as before: there is nothing to
+/// compare, and an item is not taken away on a guess. FR-102 names `date` among the fields of an
+/// entry; an entry without it is the author's slip (`tools\sign-news.ps1` does not refuse it), and
+/// the slip should cost one letter too many rather than news nobody is told. `first_run` is empty
+/// only until [`initialise`], which runs before the first [`due`] of every session.
+///
+/// Nothing is written: `read_ids` stays what «Прочитано» made it. A comparison and not a mark, so
+/// that the rule needs no migration and a copy's own answer cannot drift from its `first_run`.
+pub fn predates_first_run(state: &Letters, item: &FeedItem) -> bool {
+    item.date
+        .zip(state.first_run)
+        .is_some_and(|(date, first)| date < first)
+}
+
+/// Whether a news item is done with for this copy: read by «Прочитано», or older than the copy itself
+/// ([`predates_first_run`], stage Э130).
+fn is_done_with(state: &Letters, item: &FeedItem) -> bool {
+    state.is_read(item.id) || predates_first_run(state, item)
 }
 
 /// Compares two version strings the way FR-101 needs them compared — part by part as numbers,
@@ -3238,6 +3271,8 @@ pub struct Entry {
 /// first. Stage А never has anything to put here: the feed is stage Б, and an empty list is a
 /// window with its own line under it saying what it holds.
 ///
+/// ⭐ **No row for an item older than this copy** — stage Э130 ([`predates_first_run`]).
+///
 /// ⭐ **The update only from the seventh day — task T-119-9** (решение 208.99 п. 2): its row is
 /// the second door of the letter «Обновление», and it stands exactly when the first one, the menu
 /// entry of [`pending`], does — [`update_fallback_is_open`] on `today`; no day (`None`), no row.
@@ -3303,7 +3338,14 @@ pub fn list_entries_with_cards(
         });
     }
 
-    for item in feed.news.iter().rev() {
+    // ⭐ Stage Э130 (решение 208.295): an item older than this copy has no row — not «прочитано»,
+    // which it never was, but none at all: it was never a letter to this copy.
+    for item in feed
+        .news
+        .iter()
+        .rev()
+        .filter(|item| !predates_first_run(state, item))
+    {
         let read = state.is_read(item.id);
 
         entries.push(Entry {
@@ -3436,7 +3478,7 @@ pub fn show_pending(owner: HWND, update: bool) {
         if update {
             update_is_pending(&version_string(), feed).map(|item| (Letter::Update, item.clone()))
         } else {
-            news_due_or_unread(&stored, feed).map(|item| (Letter::News(item.id), item.clone()))
+            unread_news(&stored, feed).map(|item| (Letter::News(item.id), item.clone()))
         }
     });
 
@@ -3448,8 +3490,10 @@ pub fn show_pending(owner: HWND, update: bool) {
 /// The unread news item the menu entry is about — the first unread of the ones kept, whether or
 /// not a reminder is due for it. The entry stands **until «Прочитано»** (FR-101), long after the
 /// two reminders have run out, so it cannot ask [`news_due`], which stops with them.
-fn news_due_or_unread<'a>(state: &Letters, feed: FeedView<'a>) -> Option<&'a FeedItem> {
-    feed.news.iter().find(|item| !state.is_read(item.id))
+///
+/// ⭐ An item older than this copy ([`predates_first_run`]) is not unread — stage Э130.
+pub fn unread_news<'a>(state: &Letters, feed: FeedView<'a>) -> Option<&'a FeedItem> {
+    feed.news.iter().find(|item| !is_done_with(state, item))
 }
 
 /// This build's version as `VERSIONINFO` spells it — `"0.41.0"`, three parts and not four, the
